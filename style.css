@@ -761,7 +761,7 @@ body.has-side-seats .turn-line {
 .tour-pill.st-registered, .tour-pill.st-waiting, .tour-pill.st-qualified { background: rgba(127,227,166,.18); color: var(--good); }
 .tour-pill.st-playing { background: rgba(255,200,61,.2); color: #ffc83d; }
 .tour-pill.st-champion { background: linear-gradient(180deg, #ffd45e, #ffc83d); color: #352000; }
-.tour-pill.st-eliminated, .tour-pill.st-cancelled { background: rgba(255,138,148,.14); color: var(--danger); }
+.tour-pill.st-eliminated, .tour-pill.st-cancelled, .tour-pill.st-missed { background: rgba(255,138,148,.14); color: var(--danger); }
 .tour-note { font-size: 13px; line-height: 1.5; color: var(--text); text-align: center; margin: 0 0 14px; }
 .tour-note:empty { display: none; }
 .tour-primary { display: block; }
@@ -795,6 +795,7 @@ body.has-side-seats .turn-line {
 .tour-avatar.sm { width: 26px; height: 26px; font-size: 11px; }
 .tour-name { flex: 1; min-width: 0; font-size: 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tour-tag { font-size: 10px; font-weight: 800; letter-spacing: .5px; color: #352000; background: #ffc83d; border-radius: 999px; padding: 2px 8px; }
+.tour-tag.here { color: #06301a; background: #5fdc8f; }
 .tour-table {
   background: rgba(0,0,0,.28); border: 1px solid rgba(255,255,255,.06); border-radius: 12px;
   padding: 10px 12px; display: flex; flex-direction: column; gap: 7px;

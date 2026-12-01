@@ -1014,5 +1014,91 @@ test("a dropped connection shows on that player's seat until they are back", asy
   ok(!seatEl().classList.contains("weak"), "and stops saying it once she is back");
 });
 
+// ── Check-in: only the players in the app before the start are drawn ──
+// 2026-11-30: whoever came sat at tables of absentees and walked over them.
+async function registeredChk(n, lead = 15 * MIN) {
+  const r = await registered(n, lead);
+  r.cs.forEach(c => c.run("window.T13_TOUR_CHECKIN = true"));
+  return r;
+}
+const chkList = async (c) => {
+  const rec = await c.sandbox.Usion.cloud.shared.get(c.read("tourCheckinKey(tour.startsAt)"));
+  return (rec && rec.list || []).map(x => x.id).sort();
+};
+
+test("check-in: only the players in the app before the start get a table; the rest are told they missed it", async () => {
+  const { w, cs, startAt } = await registeredChk(5);
+  const [a, b, c, d, e] = cs;
+  d.freeze(); e.freeze();                                   // Dana and Erdene close the app
+  b.click("tourBackBtn");                                    // Bob waits on the menu
+  await w.advance(startAt - w.clock.now - 6 * MIN);
+  eq((await chkList(a)).length, 0, "nobody is checked in before the window opens");
+  await w.advance(4 * MIN);                                  // 18:58
+  eq((await chkList(a)).join(","), "p1,p2,p3", "the three in the app are checked in, Bob from the menu too");
+  ok(shown(b, "tourOverlay"), "Bob, registered and on the menu, is taken to the tournament");
+  ok(/ирсэнд тооцогдлоо/.test(a.el("tourNote").textContent), "Alice is told she counts: " + a.el("tourNote").textContent);
+  await w.advance(startAt - w.clock.now + 6000);
+  const st = derived(a).stages[0];
+  eq(st.matches.map(m => m.playerIds.length).join("+"), "3", "one table of the three who came, not 3+2 with two absentees");
+  eq(st.matches[0].playerIds.slice().sort().join(","), "p1,p2,p3");
+  [b, c].forEach(x => eq(JSON.stringify(derived(x).stages), JSON.stringify(derived(a).stages), x.id + " draws the same table"));
+  d.thaw();                                                  // Dana opens the app at 19:00:30
+  d.click("menuTourBtn");
+  await eventually(w, () => derived(d).stages.length > 0, 20000);
+  eq(JSON.stringify(derived(d).stages), JSON.stringify(derived(a).stages), "a late phone reads the same draw");
+  eq(status(d), "missed");
+  ok(/апп-д ороогүй/.test(d.el("tourNote").textContent), "and is told why: " + d.el("tourNote").textContent);
+  eq(d.el("tourPrimary").dataset.act, "menu", "nothing to enter");
+});
+
+test("check-in: nobody plays a table of absentees — two who came are dealt at once", async () => {
+  const { w, cs, startAt } = await registeredChk(4);
+  cs[2].freeze(); cs[3].freeze();
+  await w.advance(startAt - w.clock.now + 2000);
+  const live = cs.slice(0, 2);
+  live.forEach(c => { if (!c.read("tourCtx") && status(c) === "playing") c.click("tourPrimary"); });
+  await eventually(w, () => live.every(c => c.snap().dealActive), 20000);
+  ok(live.every(c => c.snap().dealActive), "dealt at the start: everybody on the table is here");
+  ok(live.every(c => !c.read("tourCtx.walkover")), "no walkover");
+});
+
+test("check-in: fewer than two here cancels it, and says why", async () => {
+  const { w, cs, startAt } = await registeredChk(3);
+  cs[1].freeze(); cs[2].freeze();
+  await w.advance(startAt - w.clock.now + 6000);
+  eq(derived(cs[0]).phase, "cancelled");
+  eq(derived(cs[0]).reason, "absent");
+  ok(/2-оос цөөн тоглогч ирсэн/.test(cs[0].el("tourNote").textContent), cs[0].el("tourNote").textContent);
+});
+
+test("check-in: a check-in stamped outside the window counts for nobody; a registration inside it counts", async () => {
+  const { w, cs, startAt } = await registeredChk(3);
+  cs[2].freeze();                                            // Chuck is away…
+  await w.advance(startAt - w.clock.now - 2 * MIN);
+  const key = cs[0].read("tourCheckinKey(tour.startsAt)");
+  const shared = cs[0].sandbox.Usion.cloud.shared;
+  const rec = await shared.get(key);
+  rec.list.push({ id: "p3", t: startAt - 6 * MIN });        // …but a stale entry says he came before the window
+  await shared.set(key, rec);
+  const late = launch(w, "p4", "Dana", startAt);             // Dana registers at 18:58: that is a check-in
+  late.run("window.T13_TOUR_CHECKIN = true");
+  await w.advance(500);
+  late.click("menuTourBtn");
+  await w.advance(500);
+  late.click("tourPrimary");
+  await eventually(w, () => status(late) === "registered", 15000);
+  await w.advance(startAt - w.clock.now + 30000);
+  const ids = derived(cs[0]).stages[0].matches.reduce((all, m) => all.concat(m.playerIds), []).sort();
+  eq(ids.join(","), "p1,p2,p4", "Chuck's stale entry is ignored, Dana is in");
+  eq(JSON.stringify(derived(late).stages), JSON.stringify(derived(cs[0]).stages), "same draw everywhere");
+});
+
+test("check-in: events before 2026-12-01 still seat everyone registered", async () => {
+  const w = new World();
+  const c = launch(w, "q1", "Alice", w.clock.now + MIN);
+  ok(!c.read("tourUsesCheckin(Date.UTC(2026, 10, 30, 11))"), "tonight's (2026-11-30) event: no check-in");
+  ok(c.read("tourUsesCheckin(Date.UTC(2026, 11, 1, 11))"), "from 2026-12-01: check-in");
+});
+
 if (require.main === module) run("TOURNAMENT").then(r => process.exit(r.fails.length ? 1 : 0));
 module.exports = { run: () => run("TOURNAMENT") };

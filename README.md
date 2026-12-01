@@ -217,6 +217,7 @@ Muushig the tournament is not run by one. These records live in
 
 ```
 t13.v1.<startsAt>.reg        {v, list:[{id, n, a}]}           registrations
+t13.v1.<startsAt>.c          {v, list:[{id, t}]}              check-ins: in the app before the draw
 t13.v1.<startsAt>.s<N>        {v, t:{<table>: {w, at}}}        each table's winner in stage N
 t13.v1.<startsAt>.l<N>        {v, t:{<table>: {s, o, r, at}}}  live scores in stage N
 t13.v1.<startsAt>.r<N>        {v, t:{<table>: roomId}}         each table's platform room
@@ -242,6 +243,20 @@ people on it (`tourOpeningDealOk()`). Every client at the table files the winner
 poll). A table nobody reports for 50 minutes closes without a winner so a stage
 can never hang.
 
+- **Check-in: only the players who came are drawn (from 2026-12-01).** Every
+  evening a good part of the list never opened the app, and whoever did sat at
+  tables of absentees and went through on walkovers, stage after stage. Now a
+  registered player's phone writes them into `.c` while the app is open (any
+  screen, not hidden) in the 5 minutes before the draw (`tourCheckIn`,
+  `tourCheckinTick`; a registered player on the menu is taken to the tournament),
+  and `tourDerive` seats registered ∩ checked-in. A registration made inside the
+  window is a check-in by itself. Same rules as registrations: writes stop 10 s
+  before the draw on the server clock, and an entry stamped outside the window
+  counts for nobody, so every phone draws the same tables. Registered but not
+  here → status `missed`; fewer than two here → cancelled, reason `absent`. The
+  server's push 3 minutes before the start is the call to come in: it now goes to
+  every registered player it knows of, except those who turned the reminder off.
+  Events before 2026-12-01 derive as before (`TOUR_CHECKIN_FROM`).
 - **No bots at a table (hardening, 2026-11-18).** A player reported meeting a bot
   in the 2026-11-17 event. The database says otherwise: every tournament room's
   saved state seated only humans (`open:false`); the only bot seats that evening

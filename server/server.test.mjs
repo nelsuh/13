@@ -80,7 +80,7 @@ test('the api needs a real Usion token', async () => {
   } finally { await s.close(); }
 });
 
-test('consented + registered players get one push 3 minutes before the start', async () => {
+test('registered players get one push 3 minutes before the start, unless they turned it off', async () => {
   const s = await setup();
   try {
     const startsAt = s.clock + 60 * MIN;
@@ -88,7 +88,9 @@ test('consented + registered players get one push 3 minutes before the start', a
     await s.call('POST', '/api/reminder/event', 'alice', { startsAt });
     await s.call('PUT', '/api/reminder', 'bob', { enabled: true, locale: 'en' });
     await s.call('POST', '/api/reminder/event', 'bob', { startsAt });
-    await s.call('POST', '/api/reminder/event', 'carol', { startsAt });                 // registered, never allowed
+    await s.call('POST', '/api/reminder/event', 'carol', { startsAt });                 // registered, never decided: told too
+    await s.call('PUT', '/api/reminder', 'gina', { enabled: false });                    // «Дараа»: no push
+    await s.call('POST', '/api/reminder/event', 'gina', { startsAt });
     await s.call('PUT', '/api/reminder', 'dave', { enabled: true });                     // allowed, not registered
     await s.call('PUT', '/api/reminder', 'erin', { enabled: true });
     await s.call('POST', '/api/reminder/event', 'erin', { startsAt });
@@ -106,7 +108,7 @@ test('consented + registered players get one push 3 minutes before the start', a
     s.setClock(startsAt - 3 * MIN + 5000);
     await s.app.runDue();
     await s.app.runDue();
-    assert.deepEqual(s.pushes.map(p => p.body.user_id).sort(), ['alice', 'bob']);
+    assert.deepEqual(s.pushes.map(p => p.body.user_id).sort(), ['alice', 'bob', 'carol']);
     const a = s.pushes.find(p => p.body.user_id === 'alice'), b = s.pushes.find(p => p.body.user_id === 'bob');
     assert.match(a.body.title, /3 минутын дараа/);
     assert.match(b.body.title, /starts in 3 minutes/);
@@ -116,7 +118,7 @@ test('consented + registered players get one push 3 minutes before the start', a
 
     s.setClock(startsAt - MIN);
     await s.app.runDue();
-    assert.equal(s.pushes.length, 2, 'never twice');
+    assert.equal(s.pushes.length, 3, 'never twice');
   } finally { await s.close(); }
 });
 

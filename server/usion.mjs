@@ -31,9 +31,9 @@ export function createIdentity({ serviceId = '', apiUrl = 'https://mobile.mongol
 
 const TEXT = {
   mn: (min) => ({ title: `Тэмцээн ${min} минутын дараа эхэлнэ! 🏆`,
-    body: 'Таны ширээ бэлэн. Одоо орж хүлээгээрэй — эхлэх цагаас 1 минутын дотор ороогүй бол хасагдана.' }),
+    body: 'Одоо орж ирээрэй — ширээг зөвхөн апп-д орж ирсэн тоглогчдоор хуваарилна.' }),
   en: (min) => ({ title: `The tournament starts in ${min} minutes! 🏆`,
-    body: 'Your table is ready. Sit down now — anyone not seated within a minute of the start is out.' }),
+    body: 'Come in now — tables are drawn only from the players who are in the app.' }),
 };
 
 export function createNotifier({ serviceId = '', secret = '', apiUrl = 'https://mobile.mongolai.mn', fetcher = fetch } = {}) {

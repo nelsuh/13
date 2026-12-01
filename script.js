@@ -203,6 +203,13 @@ const STR = {
     tourStEliminated: "Хасагдсан",
     tourStChampion: "Аварга",
     tourStCancelled: "Цуцлагдсан",
+    tourStMissed: "Ирээгүй",
+    tourNoteRegDoneCheckin: (from, hm) => "Та бүртгэгдсэн. " + from + "–" + hm + " хооронд апп-даа орж ирээрэй: ширээг зөвхөн ирсэн хүмүүсээр " + hm + "-д хуваарилна.",
+    tourNoteCheckin: hm => "Та ирсэнд тооцогдлоо. " + hm + "-д ширээ хуваарилагдана — апп-аа бүү хаагаарай.",
+    tourNoteCheckinPending: "Ирснээ бүртгүүлж байна…",
+    tourNoteMissed: "Ширээ хуваарилах үед та апп-д ороогүй байсан тул энэ удаа оролцсонгүй.",
+    tourNoteAbsent: "Эхлэх үед 2-оос цөөн тоглогч ирсэн тул тэмцээн цуцлагдлаа.",
+    tourCheckedIn: "ИРСЭН",
     tourNoteReg: (close, start) => "Бүртгэл " + close + "-д хаагдана. " + start + "-д ширээ хуваарилагдаж, тэмцээн эхэлнэ.",
     tourNoteRegDone: hm => "Та бүртгэгдсэн. " + hm + "-д ширээ тань нээгдэнэ.",
     tourNoteClosed: when => "Бүртгэл хаагдсан. Дараагийн тэмцээн: " + when + ".",
@@ -240,7 +247,7 @@ const STR = {
     tourRules: "ДҮРЭМ",
     tourRulesList: [
       (hm, close) => "Өдөр бүр " + hm + "-д эхэлнэ. Бүртгэл " + close + " хүртэл нээлттэй, ширээ " + hm + "-д хуваарилагдана.",
-      "Бүртгүүлсэн бүх хүнийг санамсаргүйгээр 2–4 хүнтэй ширээнд аль болох тэнцүү хуваарилна.",
+      "Эхлэхээс 5 минутын өмнөөс апп-даа орж ирсэн бүртгэлтэй хүмүүсийг л санамсаргүйгээр 2–4 хүнтэй ширээнд аль болох тэнцүү хуваарилна. Ирээгүй хүн ширээнд суухгүй.",
       "Ширээ бүр 20 оноо хүртэл тоглож, ганц ялагч нь дараагийн шатанд гарна. Нэг нүүдэлд 60 секунд.",
       "Бүх ширээ дуусахаас өмнө дараагийн шат эхлэхгүй; шат хооронд 20 секунд. Ганц ширээ үлдвэл тэр нь финал.",
       "Эхлэх цагаас 30 секундийн дотор ширээндээ ороогүй хүн хасагдана. Бот нөхөхгүй.",
@@ -417,6 +424,13 @@ const STR = {
     tourStEliminated: "Eliminated",
     tourStChampion: "Champion",
     tourStCancelled: "Cancelled",
+    tourStMissed: "Didn't show",
+    tourNoteRegDoneCheckin: (from, hm) => "You're in. Open the app between " + from + " and " + hm + ": tables are drawn at " + hm + " from the players who are here.",
+    tourNoteCheckin: hm => "You're marked as here. Tables are drawn at " + hm + " — keep the app open.",
+    tourNoteCheckinPending: "Marking you as here…",
+    tourNoteMissed: "You weren't in the app when the tables were drawn, so you're not playing this time.",
+    tourNoteAbsent: "Fewer than 2 players were here at the start, so the tournament was cancelled.",
+    tourCheckedIn: "HERE",
     tourNoteReg: (close, start) => "Registration closes at " + close + ". Tables are drawn and play starts at " + start + ".",
     tourNoteRegDone: hm => "You're in. Your table opens at " + hm + ".",
     tourNoteClosed: when => "Registration is closed. Next tournament: " + when + ".",
@@ -453,7 +467,7 @@ const STR = {
     tourRules: "RULES",
     tourRulesList: [
       (hm, close) => "Starts every day at " + hm + ". Registration is open until " + close + "; tables are drawn at " + hm + ".",
-      "Everyone registered is seated at random at tables of 2–4, as evenly as possible.",
+      "Registered players who are in the app in the 5 minutes before the start are seated at random at tables of 2–4, as evenly as possible. Nobody who isn't here gets a seat.",
       "Each table plays to 20 points; its single winner moves on. 60 seconds a turn.",
       "The next stage waits for every table; 20 s break between stages. One table left is the final.",
       "Not at your table within 30 seconds of the start = out. No bots fill in.",
@@ -5324,8 +5338,34 @@ function tourShuffle(ids, seed) {
   }
   return list;
 }
+// ── Check-in: only the people who came are drawn (from 2026-12-01) ──
+// Until then every registration got a seat, and most evenings a good part of
+// the list never opened the app: whoever did come sat at a table of absentees
+// and went through on a walkover, stage after stage. Now a registered player
+// must be IN THE APP during the TOUR_CHECKIN_MS before the draw (the server's
+// reminder push goes out 3 minutes before, inside that window): their phone
+// adds them to one more shared record,
+//   t13.v1.<startsAt>.c  {v, list:[{id, t}]}
+// and the draw seats registered ∩ checked-in. A registration made inside the
+// window counts as a check-in by itself. Same consistency rules as the
+// registrations: writes stop TOUR_REG_GUARD_MS before the draw, every entry is
+// stamped on the server-corrected clock, and one stamped outside the window
+// counts for nobody — so every phone draws the same tables.
+const TOUR_CHECKIN_FROM = Date.UTC(2026, 11, 1);   // events from 2026-12-01 19:00 UB on
+const TOUR_CHECKIN_MS = 5 * 60 * 1000;
+function tourCheckinKey(startsAt) { return TOUR_PREFIX + startsAt + ".c"; }
+// QA: window.T13_TOUR_CHECKIN = true|false forces it either way.
+function tourUsesCheckin(startsAt) {
+  try { if (window.T13_TOUR_CHECKIN != null) return !!window.T13_TOUR_CHECKIN; } catch (_) {}
+  return startsAt >= TOUR_CHECKIN_FROM;
+}
+function tourInCheckinWindow(startsAt, at) {
+  return Number.isFinite(at) && at >= startsAt - TOUR_OPEN_MS - TOUR_CHECKIN_MS && at < startsAt - TOUR_OPEN_MS;
+}
 // roster: [{id, n, a}] · results: {stageNo: {tableNo: {w, at}}} → the whole event.
-function tourDerive(startsAt, roster, results, now) {
+// checkins: [{id, t}] (defaults to what tourLoad read for the current event).
+function tourDerive(startsAt, roster, results, now, checkins) {
+  if (checkins === undefined) checkins = startsAt === tour.startsAt ? tour.checkins : [];
   const seen = new Set();
   // A row stamped at or after the draw came from a phone whose clock let it in
   // late; phones that froze the roster at the draw never saw it, so nobody counts
@@ -5333,11 +5373,18 @@ function tourDerive(startsAt, roster, results, now) {
   const people = (roster || []).filter(p => p && typeof p.id === "string" &&
       !(Number.isFinite(p.t) && p.t >= startsAt - TOUR_OPEN_MS) && !seen.has(p.id) && seen.add(p.id))
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  // here: ids checked in (null = no check-in for this event: everyone registered is drawn).
+  let here = null;
+  if (tourUsesCheckin(startsAt)) {
+    here = new Set((checkins || []).filter(c => c && typeof c.id === "string" && tourInCheckinWindow(startsAt, Number(c.t))).map(c => c.id));
+    people.forEach(p => { if (tourInCheckinWindow(startsAt, p.t)) here.add(p.id); });
+  }
   const tt = { startsAt, closesAt: startsAt - TOUR_OPEN_MS, phase: "registration", people,
+               here: here ? people.filter(p => here.has(p.id)).map(p => p.id) : null,
                stages: [], championId: null, reason: null, nextStageAt: null };
   if (now < tt.closesAt) return tt;
-  let ids = people.map(p => p.id);
-  if (ids.length < 2) { tt.phase = "cancelled"; tt.reason = "few"; return tt; }
+  let ids = tt.here ? tt.here.slice() : people.map(p => p.id);
+  if (ids.length < 2) { tt.phase = "cancelled"; tt.reason = people.length >= 2 && tt.here ? "absent" : "few"; return tt; }
   let stageStart = startsAt;
   for (let n = 1; n <= 12; n++) {
     const order = tourShuffle(ids, tourHash(startsAt + ":" + n));
@@ -5372,6 +5419,7 @@ function tourMyStatus(tt, id) {
   if (!tt.people.some(p => p.id === id)) return "guest";
   if (tt.championId === id) return "champion";
   if (tt.phase === "registration") return "registered";
+  if (tt.here && tt.here.indexOf(id) < 0) return "missed";      // registered, but not here for the draw
   if (tt.phase === "cancelled") return "eliminated";
   const stage = tt.stages[tt.stages.length - 1];
   const m = stage && stage.matches.find(x => x.playerIds.indexOf(id) >= 0);
@@ -5381,8 +5429,8 @@ function tourMyStatus(tt, id) {
 }
 
 // ── Shared storage ──
-const tour = { startsAt: 0, roster: [], results: {}, live: {}, loaded: false, busy: false, pollTimer: null, tickTimer: null,
-               rosterFinal: false, stageFinal: {}, pollN: 0,
+const tour = { startsAt: 0, roster: [], checkins: [], results: {}, live: {}, loaded: false, busy: false, pollTimer: null, tickTimer: null,
+               rosterFinal: false, stageFinal: {}, pollN: 0, checkinBusy: false, checkinOpened: 0,
                reported: {} };   // results we still owe the board: key#table → {stage, table, w}
 function tourShared() {
   const s = window.Usion && Usion.cloud && Usion.cloud.shared;
@@ -5402,7 +5450,7 @@ async function tourLoad() {
   const now = tourNow();
   const startsAt = tourCurrentStart(now);
   if (startsAt !== tour.startsAt) {
-    tour.startsAt = startsAt; tour.roster = []; tour.results = {}; tour.live = {};
+    tour.startsAt = startsAt; tour.roster = []; tour.checkins = []; tour.results = {}; tour.live = {};
     tour.rosterFinal = false; tour.stageFinal = {}; tour.loaded = false;
   }
   // Outside the Usion app there is no signed-in player and no server to read:
@@ -5410,8 +5458,13 @@ async function tourLoad() {
   if (!shared || !myId) { tour.loaded = true; return; }
   try {
     if (!tour.rosterFinal) {
-      tour.roster = tourListOf(await shared.get(tourRegKey(startsAt)));
+      // The check-ins only matter from the window's opening on; before it, no read.
+      const wantChk = tourUsesCheckin(startsAt) && now >= startsAt - TOUR_OPEN_MS - TOUR_CHECKIN_MS;
+      const got = await Promise.all([shared.get(tourRegKey(startsAt)), wantChk ? shared.get(tourCheckinKey(startsAt)) : null]);
+      tour.roster = tourListOf(got[0]);
+      if (wantChk) tour.checkins = tourListOf(got[1]);
       if (now >= startsAt - TOUR_OPEN_MS + TOUR_REG_SETTLE_MS) tour.rosterFinal = true;
+      tourCheckIn();
     }
     for (let n = 1; n <= 12; n++) {
       const d = tourDerive(startsAt, tour.roster, tour.results, tourNow());
@@ -5513,6 +5566,51 @@ async function tourWithdraw() {
   } catch (e) { console.warn(e); toast(t("tourRegFail")); }
   tour.busy = false; tourRender();
 }
+// "I'm here": a registered player with the app open in the check-in window.
+// Retried by every load until the record shows us (a write lost to a crossed
+// read-modify-write comes back).
+function tourAmHere() {
+  const at = tour.startsAt;
+  return tour.checkins.some(c => c && c.id === myId && tourInCheckinWindow(at, Number(c.t))) ||
+         tour.roster.some(p => p && p.id === myId && tourInCheckinWindow(at, p.t));
+}
+function tourCheckIn() {
+  const shared = tourShared(), at = tour.startsAt;
+  if (!shared || !myId || !at || tour.checkinBusy || !tourUsesCheckin(at)) return;
+  const now = tourNow();
+  if (now < at - TOUR_OPEN_MS - TOUR_CHECKIN_MS || now >= at - TOUR_OPEN_MS - tourRegGuardMs()) return;
+  if (!tour.roster.some(p => p && p.id === myId) || tourAmHere()) return;
+  // A phone in a pocket with the app in the background is not "here".
+  try { if (document.visibilityState === "hidden") return; } catch (_) {}
+  tour.checkinBusy = true;
+  const has = rec => tourListOf(rec).some(c => c.id === myId && tourInCheckinWindow(at, Number(c.t)));
+  tourUpdate(tourCheckinKey(at), cur => {
+    if (has(cur)) return null;
+    const stamp = tourNow();
+    if (!tourInCheckinWindow(at, stamp) || stamp >= at - TOUR_OPEN_MS - tourRegGuardMs()) return null;   // too late now
+    return { v: 1, list: tourListOf(cur).filter(c => c.id !== myId).concat([{ id: myId, t: stamp }]) };
+  }, has).then(rec => {
+    if (tour.startsAt === at) tour.checkins = tourListOf(rec);
+    tourRender();
+  }).catch(e => console.warn("tournament check-in failed", e))
+    .then(() => { tour.checkinBusy = false; });
+}
+// The check-in has to happen wherever the player is in the app — the menu, a
+// casual table — not only on the tournament screen, which polls by itself.
+// In the window, a registered player on the menu is taken to the tournament.
+function tourCheckinTick() {
+  if (!tourShared() || !myId) return;
+  const now = tourNow(), at = tour.startsAt || tourCurrentStart(now);
+  if (!tourUsesCheckin(at) || now < at - TOUR_OPEN_MS - TOUR_CHECKIN_MS || now >= at - TOUR_OPEN_MS) return;
+  const ov = document.getElementById("tourOverlay");
+  const onScreen = !!ov && ov.classList.contains("show");
+  if (!onScreen) tourLoad().then(() => {
+    if (!tour.roster.some(p => p && p.id === myId)) return;
+    const menuUp = menuOverlay && menuOverlay.classList.contains("show");
+    if (menuUp && !online && tour.checkinOpened !== tour.startsAt) { tour.checkinOpened = tour.startsAt; openTournament(); }
+  }).catch(() => {});
+}
+setInterval(tourCheckinTick, TOUR_POLL_MS);
 // File a table's winner (null = nobody). The first result filed stands; we keep
 // owing ours until the board shows one, so a write lost in a race comes back.
 function tourReport(startsAt, stage, table, winnerId, fixedAt) {
@@ -5743,7 +5841,8 @@ function tourRender() {
   const tt = tourDerive(tour.startsAt || tourCurrentStart(now), tour.roster, tour.results, now);
   const st = tourMyStatus(tt, myId);
   const stLabel = { guest: "tourStGuest", registered: "tourStRegistered", waiting: "tourStWaiting", playing: "tourStPlaying",
-                    qualified: "tourStQualified", eliminated: "tourStEliminated", champion: "tourStChampion" };
+                    qualified: "tourStQualified", eliminated: "tourStEliminated", champion: "tourStChampion",
+                    missed: "tourStMissed" };
   const set = (id, txt) => { const e = document.getElementById(id); if (e) e.textContent = txt; };
   set("tourWhen", tourWhen(tt.startsAt, now));
   const notice = document.getElementById("tourNotice");
@@ -5765,9 +5864,18 @@ function tourRender() {
   const stage = tt.stages[tt.stages.length - 1];
   if (tt.phase === "registration") {
     if (st === "guest") { act = regOpen ? "register" : null; note = regOpen ? t("tourNoteReg", tourFmtClockS(tourRegClosesAt(tt)), tourFmtClock(tt.startsAt)) : t("tourNoteClosed", tourWhen(tourNextStart(tt.startsAt), now)); }
-    else { note = t("tourNoteRegDone", tourFmtClock(tt.closesAt)); sec = regOpen ? "withdraw" : null; }
+    else {
+      sec = regOpen ? "withdraw" : null;
+      const chkFrom = tt.closesAt - TOUR_CHECKIN_MS;
+      if (!tt.here) note = t("tourNoteRegDone", tourFmtClock(tt.closesAt));
+      else if (tt.here.indexOf(myId) >= 0) note = t("tourNoteCheckin", tourFmtClock(tt.closesAt));
+      else if (now >= chkFrom) note = t("tourNoteCheckinPending");
+      else note = t("tourNoteRegDoneCheckin", tourFmtClock(chkFrom), tourFmtClock(tt.closesAt));
+    }
+  } else if (st === "missed") {
+    note = t("tourNoteMissed"); act = "menu";
   } else if (tt.phase === "cancelled") {
-    note = tt.reason === "few" ? t("tourNoteFew") : t("tourNoteEmpty"); act = "menu";
+    note = tt.reason === "few" ? t("tourNoteFew") : tt.reason === "absent" ? t("tourNoteAbsent") : t("tourNoteEmpty"); act = "menu";
   } else if (st === "guest") { note = tt.phase === "complete" ? "" : t("tourNoteLive", tourWhen(tourNextStart(tt.startsAt), now)); act = "menu"; }
   else if (st === "waiting") {
     note = tt.phase === "between" ? t("tourNoteNextIn", tourFmtLeft(tt.nextStageAt - now)) : t("tourNoteWaiting");
@@ -5818,7 +5926,7 @@ function tourRender() {
   const bodyEl = document.getElementById("tourBody");
   if (!bodyEl) return;
   const body = document.createElement("div");
-  if (tt.phase === "registration" || (tt.phase === "cancelled" && tt.reason === "few")) {
+  if (tt.phase === "registration" || (tt.phase === "cancelled" && (tt.reason === "few" || tt.reason === "absent"))) {
     body.appendChild(tourEl("div", "tour-section", t("tourEntrants")));
     if (!tt.people.length) body.appendChild(tourEl("p", "tour-empty", t("tourNoEntrants")));
     tt.people.forEach(p => {
@@ -5827,6 +5935,7 @@ function tourRender() {
       row.appendChild(tourEl("span", "tour-name", shortName(p.n)));
       const wins = tourWinsOf(p.id);
       if (wins) row.appendChild(tourEl("span", "tour-trophies", "🏆 " + wins));
+      if (tt.here && tt.here.indexOf(p.id) >= 0) row.appendChild(tourEl("span", "tour-tag here", t("tourCheckedIn")));
       if (p.id === myId) row.appendChild(tourEl("span", "tour-tag", t("you")));
       body.appendChild(row);
     });

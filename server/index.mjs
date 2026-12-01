@@ -1,8 +1,9 @@
 // 13 on the Usion game host: serves the game and sends the tournament reminder.
 //
 // Usion.notify only reaches a player while the app is open, so the reminder has to
-// come from a server: players who allowed notifications and registered for an event
-// get a push REMIND_LEAD_MS (3 min) before it starts, app closed or not.
+// come from a server: players registered for an event get a push REMIND_LEAD_MS
+// (3 min) before it starts, app closed or not, unless they turned it off. It is
+// the call to come in: only players in the app before the start get a table.
 //
 //   GET    /api/reminder            → { configured, decided, enabled, events, lead_ms }
 //   PUT    /api/reminder            { enabled, locale }   on/off (after Usion's permission prompt)
@@ -122,9 +123,12 @@ export function createApp({ store, identity, notifier, leadMs = 180000, now = ()
         if (!batch.length) break;
         await Promise.all(batch.map(async (e) => {
           const p = await store.getPref(e.userId);
-          if (!p?.enabled) return store.finish(e._id, 'skipped');
+          // Every registered player is told to come in: since 2026-12-01 only the
+          // players in the app before the start are seated. The one exception is
+          // somebody who turned the reminder off («Дараа» / «Унтраах»).
+          if (p?.decided && !p.enabled) return store.finish(e._id, 'skipped');
           try {
-            await notifier.send(e.userId, { locale: p.locale, leadMs });
+            await notifier.send(e.userId, { locale: p?.locale, leadMs });
             sent++;
             await store.finish(e._id, 'sent', { sentAt: now() });
           } catch (err) {
