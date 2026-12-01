@@ -8,7 +8,9 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY index.html rules.js script.js style.css ./
-COPY server/index.mjs server/store.mjs server/usion.mjs server/match.mjs server/rooms.mjs server/sockets.mjs ./server/
+# The whole folder (tests are left out by .dockerignore): a list of files here
+# missed server/schedule.mjs on 2026-11-28 and every deploy since crashed on start.
+COPY server/ ./server/
 USER node
 EXPOSE 8080
 CMD ["node", "server/index.mjs"]

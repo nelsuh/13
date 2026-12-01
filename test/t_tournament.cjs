@@ -1097,6 +1097,33 @@ test("a dropped connection shows on that player's seat until they are back", asy
   ok(!seatEl().classList.contains("weak"), "and stops saying it once she is back");
 });
 
+test("a late arrival at a table being played never closes it under the players", async () => {
+  // 2026-12-01 stage 2 table 2: two were playing; a third sat down after the
+  // grace, his phone saw only himself for its first second, and filed the
+  // table closed without a winner — both players went out.
+  const { w, cs, startAt } = await registered(3, 11 * MIN);
+  const [a, b, late] = cs;
+  late.click("tourBackBtn");                               // the third is elsewhere at the start
+  await w.advance(startAt - w.clock.now + 2000);
+  [a, b].forEach(c => { if (!c.read("tourCtx")) c.click("tourPrimary"); });
+  await eventually(w, () => a.snap().dealActive && b.snap().dealActive, 60000);
+  ok(a.snap().dealActive && b.snap().dealActive, "the two who came are dealt after the grace");
+  // He arrives now, and for his first seconds the room's presence has not reached him.
+  late.click("menuTourBtn");
+  await w.advance(300);
+  if (!late.read("tourCtx")) late.click("tourPrimary");
+  await w.advance(200);
+  late.run("var __set = presentIds, __has = __set.has; __set.has = function (id) { return id === myId; };" +
+           "var __rar = roomAlreadyRunning; roomAlreadyRunning = function () { return false; };");
+  await w.advance(3000);
+  late.run("__set.has = __has; roomAlreadyRunning = __rar;");
+  await w.advance(20000);
+  const rec = await a.sandbox.Usion.cloud.shared.get(a.read("tourStageKey(tour.startsAt, 1)"));
+  const filed = rec && rec.t && rec.t[1];
+  ok(!filed || filed.w !== null, "the table was not filed closed: " + JSON.stringify(filed));
+  ok(a.read("tourCtx") && b.read("tourCtx"), "the two players are still at their table");
+});
+
 // ── Check-in: only the players in the app before the start are drawn ──
 // 2026-11-30: whoever came sat at tables of absentees and walked over them.
 async function registeredChk(n, lead = 15 * MIN) {
@@ -1176,11 +1203,11 @@ test("check-in: a check-in stamped outside the window counts for nobody; a regis
   eq(JSON.stringify(derived(late).stages), JSON.stringify(derived(cs[0]).stages), "same draw everywhere");
 });
 
-test("check-in: events before 2026-12-01 still seat everyone registered", async () => {
+test("check-in: events before 2026-12-02 still seat everyone registered", async () => {
   const w = new World();
   const c = launch(w, "q1", "Alice", w.clock.now + MIN);
-  ok(!c.read("tourUsesCheckin(Date.UTC(2026, 10, 30, 11))"), "tonight's (2026-11-30) event: no check-in");
-  ok(c.read("tourUsesCheckin(Date.UTC(2026, 11, 1, 11))"), "from 2026-12-01: check-in");
+  ok(!c.read("tourUsesCheckin(Date.UTC(2026, 11, 1, 11))"), "2026-12-01 (drawn by the old build): no check-in");
+  ok(c.read("tourUsesCheckin(Date.UTC(2026, 11, 2, 11))"), "from 2026-12-02: check-in");
 });
 
 if (require.main === module) run("TOURNAMENT").then(r => process.exit(r.fails.length ? 1 : 0));

@@ -39,6 +39,20 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Start the image the way the game host does and wait for /health. A file
+      # missing from the image (server/schedule.mjs, 2026-11-28) passed every test
+      # and then failed the host's health check, which rolled it back unseen.
+      - name: smoke test the image
+        run: |
+          docker build -t t13-smoke .
+          docker run -d --name t13-smoke -e PORT=8080 -p 8080:8080 t13-smoke
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8080/health; then docker rm -f t13-smoke; exit 0; fi
+            sleep 1
+          done
+          docker logs t13-smoke
+          exit 1
+
       - uses: docker/build-push-action@v6
         with:
           context: .

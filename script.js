@@ -5219,6 +5219,7 @@ const TOUR_SCHEDULE = [{ from: Date.UTC(2026, 10, 24), hour: 11 }];
 // Until 2026-11-25 the draw was 10 minutes before the start.
 const TOUR_OPEN_MS = 0;
 const TOUR_BREAK_MS = 20 * 1000;          // between stages (30 s until 2026-11-23)
+const TOUR_ALONE_SETTLE_MS = 5 * 1000;    // after joining a table's room, before anybody is judged alone
 const TOUR_GRACE_MS = 30 * 1000;          // no-show cut-off after a table's start, every stage (was 60 s until 2026-11-20)
 const TOUR_EMPTY_SETTLE_MS = 30 * 1000;   // after the grace: a table that never got a room had nobody — close it
 const TOUR_STALL_MS = 50 * 60 * 1000;     // a table nobody ever reports is closed without a winner
@@ -5351,7 +5352,7 @@ function tourShuffle(ids, seed) {
   }
   return list;
 }
-// ── Check-in: only the people who came are drawn (from 2026-12-01) ──
+// ── Check-in: only the people who came are drawn (from 2026-12-02) ──
 // Until then every registration got a seat, and most evenings a good part of
 // the list never opened the app: whoever did come sat at a table of absentees
 // and went through on a walkover, stage after stage. Now a registered player
@@ -5364,7 +5365,7 @@ function tourShuffle(ids, seed) {
 // registrations: writes stop TOUR_REG_GUARD_MS before the draw, every entry is
 // stamped on the server-corrected clock, and one stamped outside the window
 // counts for nobody — so every phone draws the same tables.
-const TOUR_CHECKIN_FROM = Date.UTC(2026, 11, 1);   // events from 2026-12-01 19:00 UB on
+const TOUR_CHECKIN_FROM = Date.UTC(2026, 11, 2);   // events from 2026-12-02 19:00 UB on (12-01 was drawn by the old build: its deploy crashed)
 const TOUR_CHECKIN_MS = 5 * 60 * 1000;
 function tourCheckinKey(startsAt) { return TOUR_PREFIX + startsAt + ".c"; }
 // QA: window.T13_TOUR_CHECKIN = true|false forces it either way.
@@ -6156,7 +6157,10 @@ function tourEnterTable() {
   tourTableRoom(ctx).then(roomId => {
     if (tourCtx !== ctx) return;
     ctx.roomId = roomId;
-    return setupMultiplayer(roomId).then(() => { if (tourCtx === ctx && !online) failed("relay join"); });
+    return setupMultiplayer(roomId).then(() => {
+      if (tourCtx === ctx && !online) failed("relay join");
+      ctx.joinedAt = tourNow();
+    });
   }).catch(e => failed(e && e.message));
 }
 // ── Real rooms for tournament tables ──
@@ -6228,7 +6232,7 @@ async function tourTableRoom(ctx) {
     }
     const fresh = await tourCreateRoom();
     const now = roomOf(await claim(fresh, null));
-    if (now === fresh) return fresh;
+    if (now === fresh) { ctx.roomMine = true; return fresh; }   // nobody had come before us
     // Lost the race to publish: join the room that won (ours stays empty).
     const j = await tourRest("/games/rooms/" + encodeURIComponent(now) + "/join");
     if (tourOk(j)) return now;
@@ -6262,7 +6266,7 @@ function tourCheckRoom(ctx) {
       try { if (Usion.game && Usion.game.leave) Usion.game.leave(); } catch (_) {}
       resetRoomState();
       openTable = false; online = true;
-      ctx.roomId = id;
+      ctx.roomId = id; ctx.roomMine = false; ctx.joinedAt = 0;
       renderLobby();
       return setupMultiplayer(id);
     });
@@ -6295,7 +6299,7 @@ function tourClosedUnderUs() {
 function tourTableTick() {
   if (!tourCtx || !online) return;
   if (tourClosedUnderUs()) return;
-  if (!gameStarted) tourPublishWatch(false);          // the lobby's heartbeat
+  if (!gameStarted && !tourCtx.lateOut) tourPublishWatch(false);          // the lobby's heartbeat
   if (gameStarted) {
     tourPublishLive(); tourPublishWatch(false); tourReadViewers();
     if (tourNow() < tourCtx.startAt + TOUR_GRACE_MS + 2 * TOUR_EMPTY_SETTLE_MS) tourCheckRoom(tourCtx);
@@ -6311,15 +6315,25 @@ function tourTableTick() {
   const trigger = all ? tourCtx.startAt : tourCtx.startAt + TOUR_GRACE_MS;
   if (now < trigger) return;
   if (present.length < 2) {
+    // "Alone" is judged only once the room's presence has had time to arrive.
+    // 2026-12-01 stage 2 table 2: a late player joined a table that was being
+    // played, saw only himself for the first second, and filed it closed without
+    // a winner — the player still at it went out with the one who had left.
+    if (!tourCtx.joinedAt || now - tourCtx.joinedAt < TOUR_ALONE_SETTLE_MS) return;
     if (!tourCtx.walkover && !roomAlreadyRunning()) {
       tourCtx.walkover = true;
       tourSkip[tourTableKey(tourCtx.stage, tourCtx.table)] = true;
       // A walkover is for whoever was here on time. Alone and late (2026-11-17:
-      // somebody sat down 18 minutes in and went through) = the table closes
-      // without a winner, exactly as if nobody had come.
+      // somebody sat down 18 minutes in and went through) = out. The table is
+      // filed closed only if nobody else ever came (we made its room); a room
+      // somebody else made may hold a game we cannot see, and the first result
+      // filed stands, so a late phone files nothing there — the players at it,
+      // or the dead-table check, settle it.
       const late = tourCtx.arrivedAt > tourCtx.startAt + TOUR_GRACE_MS;
       tourCtx.filedW = late ? null : myId;
-      tourReport(tourCtx.startsAt, tourCtx.stage, tourCtx.table, late ? null : myId, late ? tourCtx.startAt + TOUR_GRACE_MS : undefined);
+      if (!late) tourReport(tourCtx.startsAt, tourCtx.stage, tourCtx.table, myId);
+      else if (tourCtx.roomMine) tourReport(tourCtx.startsAt, tourCtx.stage, tourCtx.table, null, tourCtx.startAt + TOUR_GRACE_MS);
+      else tourCtx.lateOut = true;
       const s = document.getElementById("onlineStatus");
       if (s) s.textContent = t(late ? "tourLateOut" : "tourWalkover");
       const h = document.getElementById("lobbyHint");

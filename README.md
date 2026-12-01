@@ -259,7 +259,7 @@ people on it (`tourOpeningDealOk()`). Every client at the table files the winner
 poll). A table nobody reports for 50 minutes closes without a winner so a stage
 can never hang.
 
-- **Check-in: only the players who came are drawn (from 2026-12-01).** Every
+- **Check-in: only the players who came are drawn (from 2026-12-02).** Every
   evening a good part of the list never opened the app, and whoever did sat at
   tables of absentees and went through on walkovers, stage after stage. Now a
   registered player's phone writes them into `.c` while the app is open (any
@@ -272,7 +272,7 @@ can never hang.
   here → status `missed`; fewer than two here → cancelled, reason `absent`. The
   server's push 3 minutes before the start is the call to come in: it now goes to
   every registered player it knows of, except those who turned the reminder off.
-  Events before 2026-12-01 derive as before (`TOUR_CHECKIN_FROM`).
+  Events before 2026-12-02 derive as before (`TOUR_CHECKIN_FROM`).
 - **No bots at a table (hardening, 2026-11-18).** A player reported meeting a bot
   in the 2026-11-17 event. The database says otherwise: every tournament room's
   saved state seated only humans (`open:false`); the only bot seats that evening
