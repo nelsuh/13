@@ -7,13 +7,13 @@
 //   events { _id: "<startsAt>:<userId>", userId, startsAt, status, retryAt, claimedAt }
 //          status: pending → sending → sent | skipped   (one reminder per player per event)
 
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 
 const CLAIM_STALE_MS = 2 * 60 * 1000;
 export const DAILY_STALE_MS = 7 * 24 * 3600 * 1000;   // same week as the client's standing list   // a send that never finished (crash) becomes claimable again
 
 export function memoryStore() {
-  const prefs = new Map(), events = new Map(), tournaments = new Map();
+  const prefs = new Map(), events = new Map(), tournaments = new Map(), tables = new Map(), champions = new Map();
   function tournament(startsAt) {
     if (!tournaments.has(startsAt)) tournaments.set(startsAt, { attendance: new Map() });
     return tournaments.get(startsAt);
@@ -21,9 +21,19 @@ export function memoryStore() {
   return {
     kind: 'memory',
     async getPref(userId) { return prefs.get(userId) || null; },
+    async standingRegistrations() { return [...prefs.values()].filter(p => p.daily || p.tournamentDaily); },
+    async eventRegistrations(startsAt) { return [...events.values()].filter(e => e.startsAt === startsAt); },
+    async getEvent(userId, startsAt) { return events.get(`${startsAt}:${userId}`) || null; },
     async setPref(userId, patch) {
       const next = { ...(prefs.get(userId) || {}), ...patch, _id: userId, updatedAt: new Date() };
       prefs.set(userId, next); return next;
+    },
+    async setTournamentStanding(userId, patch, at) {
+      const current = prefs.get(userId);
+      if ((current?.tournamentDaily?.updatedAt ?? 0) > at) return false;
+      prefs.set(userId, { ...current, ...patch, _id: userId, updatedAt: new Date(),
+        tournamentDaily: { ...patch.tournamentDaily, updatedAt: at } });
+      return true;
     },
     async addEvent(userId, startsAt) {
       const id = `${startsAt}:${userId}`;
@@ -34,17 +44,24 @@ export function memoryStore() {
     },
     async removeEvent(userId, startsAt) {
       const e = events.get(`${startsAt}:${userId}`);
-      if (e && e.status === 'pending') events.delete(e._id);
+      if (e && e.status === 'pending' && e.enrolled === undefined) events.delete(e._id);
+    },
+    async setTournamentEnrollment(userId, startsAt, enrolled, profile, at) {
+      const id = `${startsAt}:${userId}`;
+      const event = events.get(id) || { _id: id, userId, startsAt, status: 'pending', retryAt: 0, claimedAt: 0 };
+      if ((event.enrollmentAt ?? 0) > at) return;
+      Object.assign(event, { enrolled, enrollmentAt: at, profile });
+      events.set(id, event);
     },
     async upcomingEvents(userId, now) {
-      return [...events.values()].filter(e => e.userId === userId && e.startsAt > now).map(e => e.startsAt).sort((a, b) => a - b);
+      return [...events.values()].filter(e => e.userId === userId && e.startsAt > now && e.enrolled !== false).map(e => e.startsAt).sort((a, b) => a - b);
     },
     /** Atomically take the events whose reminder is due now. */
     async claimDue(now, leadMs, limit) {
       const out = [];
       for (const e of events.values()) {
         if (out.length >= limit) break;
-        if (e.startsAt - leadMs > now || e.startsAt <= now) continue;
+        if (e.startsAt - leadMs > now || e.startsAt <= now || e.enrolled === false) continue;
         const free = (e.status === 'pending' && e.retryAt <= now) || (e.status === 'sending' && e.claimedAt < now - CLAIM_STALE_MS);
         if (!free) continue;
         e.status = 'sending'; e.claimedAt = now;
@@ -62,11 +79,41 @@ export function memoryStore() {
     async finalizeTournament(startsAt) {
       const event = tournament(startsAt);
       event.draw ??= [...event.attendance.values()];
-      return event.draw;
+      event.drawSeed ??= randomBytes(16).toString('hex');
+      return { players: event.draw, seed: event.drawSeed };
+    },
+    async unsettledTournaments() {
+      return [...tournaments].filter(([, event]) => event.draw && !event.finished).map(([startsAt]) => startsAt);
+    },
+    async finishTournament(startsAt) { tournament(startsAt).finished = true; },
+    async recordTournamentChampion(rec) { if (!champions.has(rec.startsAt)) champions.set(rec.startsAt, { ...rec }); },
+    async tournamentChampions() {
+      const records = [...champions.values()].sort((a, b) => b.startsAt - a.startsAt);
+      const byId = new Map();
+      for (const rec of records) {
+        if (!byId.has(rec.id)) byId.set(rec.id, { id: rec.id, n: rec.n, a: rec.a, last: rec.startsAt, w: 0 });
+        byId.get(rec.id).w++;
+      }
+      return { latest: records[0] || null, list: [...byId.values()].sort((a, b) => b.w - a.w || b.last - a.last).slice(0, 100) };
+    },
+    tables: {
+      async getTable(key) { return structuredClone(tables.get(key)); },
+      async saveTable(table, version) {
+        if (tables.get(table._id)?.version !== version) return false;
+        tables.set(table._id, structuredClone(table)); return true;
+      },
+      async createTables(rows) { for (const row of rows) if (!tables.has(row._id)) tables.set(row._id, structuredClone(row)); },
+      async summaries(startsAt) {
+        return [...tables.values()].filter(t => t.startsAt === startsAt)
+          .map(t => ({ _id: t._id, result: structuredClone(t.result),
+            match: t.match ? { handNo: t.match.handNo, players: structuredClone(t.match.players) } : null }));
+      },
+      async due(now) { return [...tables.values()].filter(t => t.nextAt !== null && t.nextAt <= now).map(t => t._id); },
     },
     async prune(before) {
       for (const [id, e] of events) if (e.startsAt < before) events.delete(id);
       for (const startsAt of tournaments.keys()) if (startsAt < before) tournaments.delete(startsAt);
+      for (const [key, t] of tables) if (t.startsAt < before) tables.delete(key);
     },
     async close() {},
   };
@@ -78,45 +125,80 @@ export async function mongoStore(uri, dbName = 't13') {
   await client.connect();
   const db = client.db(dbName);
   const prefs = db.collection('reminder_prefs'), events = db.collection('reminder_events');
-  const tournaments = db.collection('tournament_draws');
+  const tournaments = db.collection('tournament_authority_draws');
+  const tables = db.collection('tournament_tables');
+  const champions = db.collection('tournament_champions');
   // Both writes target one document, so accepting attendance and freezing the
   // draw serialize even when two server instances handle the requests.
   async function updateTournament(startsAt, update) {
     try {
       return await tournaments.findOneAndUpdate({ _id: startsAt, draw: { $exists: false } }, update,
-        { upsert: true, returnDocument: 'after', projection: { draw: 1 } });
+        { upsert: true, returnDocument: 'after', projection: { draw: 1, drawSeed: 1 } });
     } catch (err) {
       if (!(err instanceof MongoServerError) || err.code !== 11000) throw err;
       return tournaments.findOneAndUpdate({ _id: startsAt, draw: { $exists: false } }, update,
-        { returnDocument: 'after', projection: { draw: 1 } });
+        { returnDocument: 'after', projection: { draw: 1, drawSeed: 1 } });
     }
   }
   await events.createIndex({ status: 1, startsAt: 1 });
   await events.createIndex({ userId: 1, startsAt: 1 });
+  await events.createIndex({ startsAt: 1 });
   await prefs.createIndex({ daily: 1, enabled: 1 });
+  await tables.createIndex({ startsAt: 1 });
+  await tables.createIndex({ nextAt: 1 });
   return {
     kind: 'mongo',
     async getPref(userId) { return prefs.findOne({ _id: userId }); },
+    async standingRegistrations() { return prefs.find({ $or: [{ daily: true }, { tournamentDaily: { $exists: true } }] }).toArray(); },
+    async eventRegistrations(startsAt) { return events.find({ startsAt }).toArray(); },
+    async getEvent(userId, startsAt) { return events.findOne({ _id: `${startsAt}:${userId}` }); },
     async setPref(userId, patch) {
       return prefs.findOneAndUpdate({ _id: userId }, { $set: { ...patch, updatedAt: new Date() } },
         { upsert: true, returnDocument: 'after' });
+    },
+    async setTournamentStanding(userId, patch, at) {
+      const filter = { _id: userId, $or: [{ 'tournamentDaily.updatedAt': { $exists: false } },
+        { 'tournamentDaily.updatedAt': { $lte: at } }] };
+      const update = { $set: { ...patch, updatedAt: new Date(), tournamentDaily: { ...patch.tournamentDaily, updatedAt: at } } };
+      try {
+        const saved = await prefs.updateOne(filter, update, { upsert: true });
+        return saved.matchedCount + saved.upsertedCount === 1;
+      } catch (err) {
+        if (!(err instanceof MongoServerError) || err.code !== 11000) throw err;
+        return (await prefs.updateOne(filter, update)).matchedCount === 1;
+      }
     },
     async addEvent(userId, startsAt) {
       await events.updateOne({ _id: `${startsAt}:${userId}` },
         { $setOnInsert: { userId, startsAt, status: 'pending', retryAt: 0, claimedAt: 0 } }, { upsert: true });
     },
-    async removeEvent(userId, startsAt) { await events.deleteOne({ _id: `${startsAt}:${userId}`, status: 'pending' }); },
+    async removeEvent(userId, startsAt) {
+      await events.deleteOne({ _id: `${startsAt}:${userId}`, status: 'pending', enrolled: { $exists: false } });
+    },
+    async setTournamentEnrollment(userId, startsAt, enrolled, profile, at) {
+      const id = `${startsAt}:${userId}`;
+      const filter = { _id: id, $or: [{ enrollmentAt: { $exists: false } }, { enrollmentAt: { $lte: at } }] };
+      const update = {
+        $setOnInsert: { startsAt, userId, status: 'pending', retryAt: 0, claimedAt: 0 },
+        $set: { enrolled, enrollmentAt: at, profile },
+      };
+      try { await events.updateOne(filter, update, { upsert: true }); }
+      catch (err) {
+        if (!(err instanceof MongoServerError) || err.code !== 11000) throw err;
+        await events.updateOne(filter, update);
+      }
+    },
     async dailyUsers(now) {
       const list = await prefs.find({ enabled: true, daily: true, dailySeen: { $gt: now - DAILY_STALE_MS } }, { projection: { _id: 1 } }).limit(5000).toArray();
       return list.map(p => p._id);
     },
     async upcomingEvents(userId, now) {
-      const list = await events.find({ userId, startsAt: { $gt: now } }, { projection: { startsAt: 1 } }).sort({ startsAt: 1 }).toArray();
+      const list = await events.find({ userId, startsAt: { $gt: now }, enrolled: { $ne: false } }, { projection: { startsAt: 1 } }).sort({ startsAt: 1 }).toArray();
       return list.map(e => e.startsAt);
     },
     async claimDue(now, leadMs, limit) {
       const out = [];
-      const window = { startsAt: { $gt: now, $lte: now + leadMs } };
+      const window = { startsAt: { $gt: now, $lte: now + leadMs }, enrolled: { $ne: false } };
       while (out.length < limit) {
         const e = await events.findOneAndUpdate(
           { ...window, $or: [{ status: 'pending', retryAt: { $lte: now } },
@@ -133,16 +215,64 @@ export async function mongoStore(uri, dbName = 't13') {
       return !!(await updateTournament(startsAt, { $set: { ['attendance.' + field]: player } }));
     },
     async finalizeTournament(startsAt) {
-      const frozen = await tournaments.findOne({ _id: startsAt }, { projection: { draw: 1 } });
-      if (frozen?.draw) return frozen.draw;
+      const projection = { draw: 1, drawSeed: 1 };
+      const frozen = await tournaments.findOne({ _id: startsAt }, { projection });
+      if (frozen?.draw) return { players: frozen.draw, seed: frozen.drawSeed };
       const updated = await updateTournament(startsAt, [
-        { $set: { draw: { $map: { input: { $objectToArray: { $ifNull: ['$attendance', {}] } }, in: '$$this.v' } } } },
+        { $set: { draw: { $map: { input: { $objectToArray: { $ifNull: ['$attendance', {}] } }, in: '$$this.v' } },
+          drawSeed: randomBytes(16).toString('hex') } },
         { $unset: 'attendance' },
       ]);
-      return (updated ?? await tournaments.findOne({ _id: startsAt }, { projection: { draw: 1 } })).draw;
+      const doc = updated ?? await tournaments.findOne({ _id: startsAt }, { projection });
+      return { players: doc.draw, seed: doc.drawSeed };
+    },
+    async unsettledTournaments() {
+      const list = await tournaments.find({ draw: { $exists: true }, finished: { $ne: true } }, { projection: { _id: 1 } }).toArray();
+      return list.map(row => row._id);
+    },
+    async finishTournament(startsAt) { await tournaments.updateOne({ _id: startsAt, finished: { $ne: true } }, { $set: { finished: true } }); },
+    async recordTournamentChampion(rec) {
+      try { await champions.updateOne({ _id: rec.startsAt }, { $setOnInsert: rec }, { upsert: true }); }
+      catch (err) { if (!(err instanceof MongoServerError) || err.code !== 11000) throw err; }
+    },
+    async tournamentChampions() {
+      const [latest, list] = await Promise.all([
+        champions.find({}, { projection: { _id: 0 } }).sort({ _id: -1 }).limit(1).next(),
+        champions.aggregate([
+          { $sort: { _id: -1 } },
+          { $group: { _id: '$id', n: { $first: '$n' }, a: { $first: '$a' }, last: { $first: '$startsAt' }, w: { $sum: 1 } } },
+          { $sort: { w: -1, last: -1 } }, { $limit: 100 },
+          { $project: { _id: 0, id: '$_id', n: 1, a: 1, last: 1, w: 1 } },
+        ]).toArray(),
+      ]);
+      return { latest, list };
+    },
+    tables: {
+      async getTable(key) { return tables.findOne({ _id: key }); },
+      async saveTable(table, version) {
+        const saved = await tables.replaceOne({ _id: table._id, version }, table);
+        return saved.modifiedCount === 1;
+      },
+      async createTables(rows) {
+        try {
+          await tables.bulkWrite(rows.map(row => ({ updateOne: {
+            filter: { _id: row._id }, update: { $setOnInsert: row }, upsert: true,
+          } })), { ordered: false });
+        } catch (err) {
+          if (!err.writeErrors?.length || err.writeErrors.some(error => error.code !== 11000) || err.writeConcernErrors?.length) throw err;
+        }
+      },
+      async summaries(startsAt) {
+        return tables.find({ startsAt }, { projection: { result: 1, 'match.handNo': 1, 'match.players': 1 } }).toArray();
+      },
+      async due(now) {
+        const rows = await tables.find({ nextAt: { $lte: now } }, { projection: { _id: 1 } }).sort({ nextAt: 1 }).limit(250).toArray();
+        return rows.map(row => row._id);
+      },
     },
     async prune(before) {
-      await Promise.all([events.deleteMany({ startsAt: { $lt: before } }), tournaments.deleteMany({ _id: { $lt: before } })]);
+      await Promise.all([events.deleteMany({ startsAt: { $lt: before } }), tournaments.deleteMany({ _id: { $lt: before } }),
+        tables.deleteMany({ startsAt: { $lt: before } })]);
     },
     async close() { await client.close(); },
   };

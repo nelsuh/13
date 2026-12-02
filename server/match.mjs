@@ -27,9 +27,9 @@ export function cryptoShuffle(deck) {
  * seats: [{ id, name, avatar, isBot }]  (2–4, seat order)
  * opts:  { loseAt = 30, shuffle = cryptoShuffle }
  */
-export function createMatch(seats, { loseAt = 30, shuffle = cryptoShuffle } = {}) {
+export function createMatch(seats, { loseAt = 30, shuffle = cryptoShuffle, state } = {}) {
   if (!Array.isArray(seats) || seats.length < 2 || seats.length > 4) throw new Error('2–4 seats');
-  const m = {
+  const m = state || {
     loseAt,
     players: seats.map(s => ({ id: s.id ?? null, name: s.name || '', avatar: s.avatar || '', isBot: !!s.isBot, total: 0, out: false })),
     hands: seats.map(() => []),

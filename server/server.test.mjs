@@ -3,14 +3,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createHmac } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { createApp } from './index.mjs';
 import { memoryStore } from './store.mjs';
 import { createIdentity, createNotifier } from './usion.mjs';
 
 const MIN = 60000;
 const SECRET = 'test-secret-0123456789';
+const { botLead, botFollow, cardWire, classify, wireCard } = createRequire(import.meta.url)('../rules.js');
 
-async function setup({ notify = true, failFirst = 0 } = {}) {
+async function setup({ notify = true, failFirst = 0, store = memoryStore() } = {}) {
   let clock = Date.parse('2026-11-19T12:00:00Z');
   const pushes = [];
   let failures = failFirst;
@@ -27,7 +29,6 @@ async function setup({ notify = true, failFirst = 0 } = {}) {
     }
     throw new Error('unexpected ' + url);
   };
-  const store = memoryStore();
   const identity = createIdentity({ serviceId: 'svc13', apiUrl: 'https://api.test', fetcher });
   const notifier = createNotifier({ serviceId: 'svc13', secret: notify ? SECRET : '', apiUrl: 'https://api.test', fetcher });
   const app = createApp({ store, identity, notifier, now: () => clock, log: { error() {}, warn() {} } });
@@ -83,30 +84,160 @@ test('the api needs a real Usion token', async () => {
 test('the tournament freezes one draw from signed-in attendance at the start', async () => {
   const s = await setup();
   const startsAt = Date.UTC(2026, 11, 3, 11);
-  const url = '/api/tournament';
+  const url = '/api/tournament/v3';
   const drawUrl = url + '?startsAt=' + startsAt;
-  const registration = { startsAt, registeredAt: startsAt - MIN, n: 'Alice' };
+  const registration = { startsAt, kind: 'today', n: 'Alice' };
   try {
+    s.setClock(startsAt - MIN);
+    for (const player of ['alice', 'bob', 'absent']) {
+      assert.equal((await s.call('POST', url + '/registration', player, { ...registration, n: player })).status, 200);
+    }
     s.setClock(startsAt - 1);
     assert.equal((await s.call('POST', url, 'absent', registration)).status, 409);
     assert.equal((await s.call('GET', drawUrl, 'guest')).data.players, null);
 
     s.setClock(startsAt);
     assert.equal((await s.call('POST', url, null, registration)).status, 401);
-    assert.equal((await s.call('POST', url, 'unregistered', { startsAt })).status, 400);
-    assert.equal((await s.call('POST', url, 'late', { ...registration, registeredAt: startsAt })).status, 400);
+    assert.equal((await s.call('POST', url, 'unregistered', { startsAt, registeredAt: startsAt - MIN })).status, 403);
+    assert.equal((await s.call('POST', url + '/registration', 'late', registration)).status, 409);
     assert.equal((await s.call('POST', url, 'alice', { ...registration, id: 'impersonated' })).status, 200);
     assert.equal((await s.call('POST', url, 'alice', registration)).status, 200);
     assert.equal((await s.call('POST', url, 'bob', { ...registration, n: 'Bob' })).status, 200);
     assert.equal((await s.call('GET', drawUrl, 'guest')).data.players, null);
 
     s.setClock(startsAt + 6000);
+    assert.equal((await s.call('GET', '/api/tournament?startsAt=' + startsAt, 'guest')).status, 426);
     const [one, two] = await Promise.all([s.call('GET', drawUrl, 'guest'), s.call('GET', drawUrl, 'bob')]);
     assert.deepEqual(one.data, two.data);
     assert.equal(one.data.openedAt, startsAt + 6000);
     assert.deepEqual(one.data.players.map(p => p.id).sort(), ['alice', 'bob']);
+    assert.equal(one.data.registered.length, 3);
     assert.equal((await s.call('POST', url, 'late', registration)).status, 409);
     assert.deepEqual((await s.call('GET', drawUrl, 'late')).data, one.data);
+  } finally { await s.close(); }
+});
+
+test('tournament tables advance unattended, survive restart, and reject third-party, duplicate and forged moves', async () => {
+  const store = memoryStore();
+  let s = await setup({ store });
+  const startsAt = Date.UTC(2026, 11, 3, 11);
+  const url = '/api/tournament/v3', drawUrl = url + '?startsAt=' + startsAt;
+  const entrants = ['alice', 'bob', 'carol', 'dana', 'erin'];
+  const tableUrl = url + '/table';
+  const command = (stage, table, kind, extra) => ({ startsAt, stage, table, kind, ...extra });
+  const tableView = (stage, table, user, watch = false) =>
+    s.call('GET', tableUrl + '?startsAt=' + startsAt + '&stage=' + stage + '&table=' + table + (watch ? '&watch=1' : ''), user);
+  try {
+    s.setClock(startsAt - MIN);
+    for (const id of entrants) await s.call('POST', url + '/registration', id, { startsAt, kind: 'today', n: id });
+    s.setClock(startsAt);
+    for (const id of entrants) await s.call('POST', url, id, { startsAt });
+    const begin = startsAt + 6000;
+    s.setClock(begin);
+    await s.app.runTournament();
+    const bracket = (await s.call('GET', drawUrl, 'viewer')).data;
+    assert.deepEqual(bracket.stages[0].matches.map(m => m.playerIds.length), [3, 2]);
+    const winners = bracket.stages[0].matches.map(m => m.playerIds[0]);
+    s.setClock(begin + 25000);
+    for (let i = 0; i < winners.length; i++) assert.equal((await s.call('POST', tableUrl, winners[i], command(1, i + 1, 'join'))).status, 200);
+    s.setClock(begin + 30000);
+    await s.app.runTournament();
+    const next = (await s.call('GET', drawUrl, 'viewer')).data;
+    assert.deepEqual(next.stages[0].matches.map(m => m.winnerId), winners);
+    assert.equal(next.nextStageAt, begin + 50000);
+    assert.equal((await s.call('POST', tableUrl, entrants.find(id => !winners.includes(id)), command(2, 1, 'join'))).status, 403);
+
+    s.setClock(next.nextStageAt);
+    await Promise.all(winners.map(id => s.call('POST', tableUrl, id, command(2, 1, 'join'))));
+    const watched = (await tableView(2, 1, 'viewer', true)).data.state;
+    assert.equal(watched.game.phase, 'playing');
+    assert.deepEqual(watched.game.myHand, []);
+    assert.equal(watched.game.reveal, null);
+    const id = watched.game.players[watched.game.turn].id;
+    const yourGame = (await tableView(2, 1, id)).data.state.game;
+    assert.equal(yourGame.myHand.length, 13);
+    assert.deepEqual((await tableView(2, 1, id, true)).data.state.game.myHand, []);
+    const play = command(2, 1, 'play', { handNo: yourGame.handNo, moveNo: yourGame.moveNo, cards: [yourGame.myHand[0]] });
+    assert.equal((await s.call('POST', tableUrl, 'viewer', play)).status, 403);
+    assert.equal((await s.call('POST', tableUrl, id, { ...play, cards: [999] })).status, 409);
+    const [a, b] = await Promise.all([s.call('POST', tableUrl, id, play), s.call('POST', tableUrl, id, play)]);
+    assert.deepEqual([a.status, b.status].sort(), [200, 409]);
+    assert.equal((await s.call('POST', tableUrl, id, command(2, 1, 'result', { winnerId: id }))).status, 409);
+    const current = (await tableView(2, 1, id)).data.state.game;
+    assert.equal(current.myHand.length, 12);
+
+    await s.close();
+    s = await setup({ store });
+    s.setClock(next.nextStageAt);
+    assert.deepEqual((await tableView(2, 1, id)).data.state.game, current);
+    s.setClock(next.nextStageAt + 181000);
+    await s.app.runTournament();
+    const closed = (await s.call('GET', drawUrl, 'viewer')).data;
+    assert.equal(closed.phase, 'cancelled');
+    assert.equal(closed.stages[1].matches[0].winnerId, null);
+    assert.equal((await tableView(2, 1, 'viewer', true)).data.state.result.reason, 'empty');
+  } finally { await s.close(); }
+});
+
+test('standing registration changes after signup closes take effect next day', async () => {
+  const s = await setup();
+  const start = Date.UTC(2026, 11, 3, 11), url = '/api/tournament/v3';
+  try {
+    s.setClock(start - MIN);
+    await s.call('POST', url + '/registration', 'staying', { startsAt: start, kind: 'daily', n: 'Staying' });
+    s.setClock(start - 5000);
+    await s.call('POST', url + '/registration', 'staying', { startsAt: start, kind: 'stop_daily' });
+    await s.call('POST', url + '/registration', 'next', { startsAt: start, kind: 'daily', n: 'Next' });
+    s.setClock(start);
+    assert.equal((await s.call('POST', url, 'staying', { startsAt: start })).status, 200);
+    assert.equal((await s.call('POST', url, 'next', { startsAt: start })).status, 403);
+    const tomorrow = start + 86400000;
+    s.setClock(tomorrow);
+    assert.equal((await s.call('POST', url, 'staying', { startsAt: tomorrow })).status, 403);
+    assert.equal((await s.call('POST', url, 'next', { startsAt: tomorrow })).status, 200);
+  } finally { await s.close(); }
+});
+
+test('a complete tournament records its champion on the server exactly once', async () => {
+  const s = await setup();
+  const start = Date.UTC(2026, 11, 3, 11), url = '/api/tournament/v3';
+  const ids = ['alice', 'bob'];
+  const play = (id, kind, rest) => s.call('POST', url + '/table', id, { startsAt: start, stage: 1, table: 1, kind, ...rest });
+  const view = id => s.call('GET', url + '/table?startsAt=' + start + '&stage=1&table=1', id);
+  try {
+    s.setClock(start - MIN);
+    for (const id of ids) assert.equal((await s.call('POST', url + '/registration', id, { startsAt: start, kind: 'today', n: id })).status, 200);
+    s.setClock(start);
+    for (const id of ids) assert.equal((await s.call('POST', url, id, { startsAt: start })).status, 200);
+    s.setClock(start + 6000);
+    await s.app.runTournament();
+    for (const id of ids) assert.equal((await play(id, 'join')).status, 200);
+    let state;
+    for (let i = 0; i < 1500; i++) {
+      state = (await view(ids[0])).data.state;
+      if (state.result) break;
+      if (state.game.phase === 'hand') {
+        s.setClock(s.clock + 7500);
+        await s.app.runTournament();
+        for (const id of ids) await play(id, 'join');
+        continue;
+      }
+      const actor = state.game.players[state.game.turn].id;
+      const { game } = (await view(actor)).data.state;
+      const hand = game.myHand.map(wireCard);
+      const combo = game.table ? botFollow(hand, classify(game.table.cards.map(wireCard))) : botLead(hand, false);
+      const moved = await play(actor, combo ? 'play' : 'pass',
+        { handNo: game.handNo, moveNo: game.moveNo, cards: combo?.cards.map(cardWire) });
+      assert.equal(moved.status, 200, JSON.stringify(moved.data?.error));
+    }
+    assert.equal(state.result.reason, 'played');
+    assert.ok(ids.includes(state.result.winnerId));
+    await s.app.runTournament();
+    const history = (await s.call('GET', url + '/champions', 'viewer')).data;
+    assert.equal(history.latest.id, state.result.winnerId);
+    assert.equal(history.list[0].w, 1);
+    await s.app.runTournament();
+    assert.deepEqual((await s.call('GET', url + '/champions', 'alice')).data, history);
   } finally { await s.close(); }
 });
 

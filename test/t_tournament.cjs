@@ -1212,13 +1212,16 @@ test("check-in: events before 2026-12-02 still seat everyone registered", async 
 
 test("server draw: 60 registrations, four present, and identical seats in the bracket, room and spectator view", async () => {
   const { memoryStore } = await import("../server/store.mjs");
-  const { tournamentRequest } = await import("../server/tournament.mjs");
+  const { createTournament } = await import("../server/tournament.mjs");
   const store = memoryStore(), w = new World({ strictRooms: true });
+  const tournament = createTournament(store);
   const startAt = Date.UTC(2026, 11, 3, 11);
   w.clock.now = startAt - 40000;
   const regKey = "t13.v1." + startAt + ".reg";
   const registered = Array.from({ length: 60 }, (_, i) => ({ id: "p" + (i + 1), n: NAMES[i] || "Player " + (i + 1), t: startAt - 60000 }));
   w.server.sharedKV.set(regKey, { v: 1, list: registered });
+  for (const p of registered) await store.setTournamentEnrollment(p.id, startAt, true, { n: p.n }, p.t);
+  w.clock.setInterval(null, () => tournament.tick(w.clock.now), 1000);
 
   function open(id, name) {
     const c = launch(w, id, name, startAt);
@@ -1226,19 +1229,21 @@ test("server draw: 60 registrations, four present, and identical seats in the br
     c.sandbox.fetch = async (url, options) => {
       if (!url.startsWith("/api/tournament")) return fetch(url, options);
       const body = options.body ? JSON.parse(options.body) : {};
-      const [status, data] = await tournamentRequest(store, options.method, id, body.startsAt || startAt, body, w.clock.now);
+      const target = new URL(url, "https://game.test");
+      const [status, data] = await tournament.request(target.pathname, options.method, id, target.searchParams, body, w.clock.now);
       return { ok: status === 200, status, json: async () => data };
     };
     return c;
   }
   const active = registered.slice(0, 4).map(p => open(p.id, p.n));
+  const legacy = active[0].sandbox.Usion.cloud.shared, legacyGet = legacy.get;
+  legacy.get = key => key === regKey ? new Promise(() => {}) : legacyGet(key);
   const absent = open("p5", NAMES[4]);
   const viewer = open("viewer", "Viewer");
   const shared = viewer.sandbox.Usion.cloud.shared, get = shared.get;
   const watchKey = "t13.v2." + startAt + ".w1.1";
-  let wrongPicture = true;
   shared.get = key => key === regKey ? Promise.resolve({ v: 1, list: registered.slice(2) }) :
-    key === watchKey && wrongPicture ? Promise.resolve({ v: 1, lobby: 1, at: startAt, seats: ["p5", "p6", "p7", "p8"],
+    key === watchKey ? Promise.resolve({ v: 1, lobby: 1, at: startAt, seats: ["p5", "p6", "p7", "p8"],
       ps: registered.slice(4, 8).map(p => ({ id: p.id, n: p.n, h: 1 })) }) : get(key);
   await w.advance(1000);
   [active[0], absent, viewer].forEach(c => c.click("menuTourBtn"));
@@ -1257,18 +1262,19 @@ test("server draw: 60 registrations, four present, and identical seats in the br
   ok(/4 ирсэн · 60 бүртгүүлсэн/.test(active[0].el("tourCount").textContent), "registration and attendance are shown separately");
   eq(viewer.read(`tourDerive(tour.startsAt, tour.roster, {1:{1:{w:"p1", seats:["p1","p5","p6","p7"]}}}, Date.now())
     .stages[0].matches[0].done`), false, "even a shared winner cannot make a result from another draw valid");
+  const assignment = c => derived(c).stages.map(s => [s.startAt, s.matches.map(m => m.playerIds)]);
   for (const c of active) {
-    eq(JSON.stringify(derived(c).stages), JSON.stringify(derived(viewer).stages), "stale registration views give the same draw");
+    eq(assignment(c), assignment(viewer), "stale registration views give the same draw");
     eq(c.snap().order.slice().sort().join(","), seats, "the dealt roster matches the bracket");
   }
-  ok(active.every(c => c.sdk.room.id === active[0].sdk.room.id), "one room for the assigned players");
+  ok(active.every(c => c.read("tourCtx.server")), "every player is playing the server table");
   const button = viewer.sandbox.document.querySelector(".tour-watch-btn");
   viewer.el("tourBody").dispatch("click", { target: button });
-  await w.advance(3000);
-  eq(viewer.read("tourWatching.snap"), null, "the four people from another draw are never shown");
-  wrongPicture = false;
   await eventually(w, () => !!viewer.read("tourWatching.snap"), 10000);
   eq(viewer.read("tourWatching.snap.ps.map(p => p.id).sort().join(',')"), seats, "the spectator sees the bracket's players");
+  const turn = active.find(c => c.snap().turn === c.snap().mySeat);
+  eq(turn.uiPlay(), "play", "the regular game controls send the move to the server table");
+  await eventually(w, () => active.every(c => c.read("srvView.game.moveNo") === 1), 5000);
 });
 
 if (require.main === module) run("TOURNAMENT").then(r => process.exit(r.fails.length ? 1 : 0));

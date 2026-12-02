@@ -11,8 +11,7 @@
 //   POST   /api/reminder/event      { startsAt, daily? }  "I registered for this event (every evening)"
 //   DELETE /api/reminder/event      { startsAt, daily? }  "I withdrew (from every evening too)"
 //   GET    /api/time                → { now }   server clock, no token (tournament timing)
-//   POST   /api/tournament         { startsAt, registeredAt, n, a }   confirm attendance at the start
-//   GET    /api/tournament         ?startsAt=…   read the frozen draw after attendance closes
+//   /api/tournament/v3, /registration, /table  server tournament enrollment, bracket and play
 //
 // Every /api call carries the Usion iframe token (Authorization: Bearer …); the
 // player id comes from Usion's verify-token, never from the client.
@@ -24,7 +23,7 @@ import { createIdentity, createNotifier } from './usion.mjs';
 import { memoryStore, mongoStore } from './store.mjs';
 import { attachSockets } from './sockets.mjs';
 import { tourCurrentStart } from './schedule.mjs';
-import { tournamentRequest } from './tournament.mjs';
+import { createTournament, usesTournamentServer } from './tournament.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Only the game itself is public: never the server code, tests or .git.
@@ -39,6 +38,7 @@ const DAY = 24 * 60 * 60 * 1000;
 
 export function createApp({ store, identity, notifier, leadMs = 180000, now = () => Date.now(), log = console } = {}) {
   const files = new Map();
+  const tournament = createTournament(store);
   async function serveStatic(req, res, pathname) {
     const entry = STATIC[pathname];
     if (!entry) return false;
@@ -78,9 +78,8 @@ export function createApp({ store, identity, notifier, leadMs = 180000, now = ()
     if (!user) return json(res, 401, { error: 'unauthorized' });
     const body = ['PUT', 'POST', 'DELETE'].includes(req.method) ? await readBody(req) : {};
 
-    if (pathname === '/api/tournament') {
-      const startsAt = req.method === 'GET' ? Number(searchParams.get('startsAt')) : body.startsAt;
-      const [status, data] = await tournamentRequest(store, req.method, user.id, startsAt, body, now());
+    if (pathname === '/api/tournament' || pathname.startsWith('/api/tournament/')) {
+      const [status, data] = await tournament.request(pathname, req.method, user.id, searchParams, body, now());
       return json(res, status, data);
     }
 
@@ -99,12 +98,14 @@ export function createApp({ store, identity, notifier, leadMs = 180000, now = ()
     if (pathname === '/api/reminder/event' && (req.method === 'POST' || req.method === 'DELETE')) {
       const startsAt = Number(body.startsAt);
       if (!validStart(startsAt)) return json(res, 400, { error: 'bad startsAt' });
+      if (usesTournamentServer(startsAt) && now() >= startsAt - 10000) return json(res, 409, { error: 'registration_closed' });
+      const managedDaily = usesTournamentServer(startsAt) && !!(await store.getPref(user.id))?.tournamentDaily;
       if (req.method === 'POST') {
         await store.addEvent(user.id, startsAt);
-        if (body.daily === true) await store.setPref(user.id, { daily: true, dailySeen: now() });
+        if (body.daily === true && !managedDaily) await store.setPref(user.id, { daily: true, dailySeen: now() });
       } else {
         await store.removeEvent(user.id, startsAt);
-        if (body.daily === false) await store.setPref(user.id, { daily: false });
+        if (body.daily === false && !managedDaily) await store.setPref(user.id, { daily: false });
       }
       return json(res, 200, await view(user.id));
     }
@@ -167,7 +168,7 @@ export function createApp({ store, identity, notifier, leadMs = 180000, now = ()
     } finally { running = false; }
   }
 
-  return { handle, runDue, prune: () => store.prune(now() - 3 * DAY) };
+  return { handle, runDue, runTournament: () => tournament.tick(now()), prune: () => store.prune(now() - 3 * DAY) };
 }
 
 async function main() {
@@ -188,6 +189,7 @@ async function main() {
     `13 on :${port} · store ${store.kind} · reminders ${notifier.enabled ? 'on' : 'off (service id or notify secret missing)'}`));
   if (store.kind === 'memory' && env.NODE_ENV === 'production') console.warn('MONGODB_URI is not set: reminder sign-ups are lost on every restart.');
   setInterval(() => app.runDue().catch(e => console.error('reminder tick', e.message)), 15000);
+  setInterval(() => app.runTournament().catch(e => console.error('tournament tick', e.message)), 1000);
   setInterval(() => app.prune().catch(() => {}), 6 * 60 * 60 * 1000);
 }
 
