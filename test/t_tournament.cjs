@@ -1210,5 +1210,66 @@ test("check-in: events before 2026-12-02 still seat everyone registered", async 
   ok(c.read("tourUsesCheckin(Date.UTC(2026, 11, 2, 11))"), "from 2026-12-02: check-in");
 });
 
+test("server draw: 60 registrations, four present, and identical seats in the bracket, room and spectator view", async () => {
+  const { memoryStore } = await import("../server/store.mjs");
+  const { tournamentRequest } = await import("../server/tournament.mjs");
+  const store = memoryStore(), w = new World({ strictRooms: true });
+  const startAt = Date.UTC(2026, 11, 3, 11);
+  w.clock.now = startAt - 40000;
+  const regKey = "t13.v1." + startAt + ".reg";
+  const registered = Array.from({ length: 60 }, (_, i) => ({ id: "p" + (i + 1), n: NAMES[i] || "Player " + (i + 1), t: startAt - 60000 }));
+  w.server.sharedKV.set(regKey, { v: 1, list: registered });
+
+  function open(id, name) {
+    const c = launch(w, id, name, startAt);
+    const fetch = c.sandbox.fetch;
+    c.sandbox.fetch = async (url, options) => {
+      if (!url.startsWith("/api/tournament")) return fetch(url, options);
+      const body = options.body ? JSON.parse(options.body) : {};
+      const [status, data] = await tournamentRequest(store, options.method, id, body.startsAt || startAt, body, w.clock.now);
+      return { ok: status === 200, status, json: async () => data };
+    };
+    return c;
+  }
+  const active = registered.slice(0, 4).map(p => open(p.id, p.n));
+  const absent = open("p5", NAMES[4]);
+  const viewer = open("viewer", "Viewer");
+  const shared = viewer.sandbox.Usion.cloud.shared, get = shared.get;
+  const watchKey = "t13.v2." + startAt + ".w1.1";
+  let wrongPicture = true;
+  shared.get = key => key === regKey ? Promise.resolve({ v: 1, list: registered.slice(2) }) :
+    key === watchKey && wrongPicture ? Promise.resolve({ v: 1, lobby: 1, at: startAt, seats: ["p5", "p6", "p7", "p8"],
+      ps: registered.slice(4, 8).map(p => ({ id: p.id, n: p.n, h: 1 })) }) : get(key);
+  await w.advance(1000);
+  [active[0], absent, viewer].forEach(c => c.click("menuTourBtn"));
+  await w.advance(6000);
+  absent.freeze();
+  await w.advance(startAt - w.clock.now + 2000);
+  eq(derived(viewer).phase, "allocating");
+  ok(/Ширээнд хуваарилж байна/.test(viewer.el("tourStatus").textContent), "allocation is visible at 19:00");
+  eq(derived(viewer).stages.length, 0, "no provisional rooms or tables");
+  ok(active.every(c => !c.read("tourCtx")), "nobody enters before the draw is frozen");
+  await eventually(w, () => active.every(c => c.snap().dealActive) && derived(viewer).stages.length, 20000);
+  const stage = derived(viewer).stages[0];
+  const seats = stage.matches[0].playerIds.slice().sort().join(",");
+  eq(seats, "p1,p2,p3,p4");
+  eq(stage.matches.length, 1, "the other 56 registrations do not create tables");
+  ok(/4 ирсэн · 60 бүртгүүлсэн/.test(active[0].el("tourCount").textContent), "registration and attendance are shown separately");
+  eq(viewer.read(`tourDerive(tour.startsAt, tour.roster, {1:{1:{w:"p1", seats:["p1","p5","p6","p7"]}}}, Date.now())
+    .stages[0].matches[0].done`), false, "even a shared winner cannot make a result from another draw valid");
+  for (const c of active) {
+    eq(JSON.stringify(derived(c).stages), JSON.stringify(derived(viewer).stages), "stale registration views give the same draw");
+    eq(c.snap().order.slice().sort().join(","), seats, "the dealt roster matches the bracket");
+  }
+  ok(active.every(c => c.sdk.room.id === active[0].sdk.room.id), "one room for the assigned players");
+  const button = viewer.sandbox.document.querySelector(".tour-watch-btn");
+  viewer.el("tourBody").dispatch("click", { target: button });
+  await w.advance(3000);
+  eq(viewer.read("tourWatching.snap"), null, "the four people from another draw are never shown");
+  wrongPicture = false;
+  await eventually(w, () => !!viewer.read("tourWatching.snap"), 10000);
+  eq(viewer.read("tourWatching.snap.ps.map(p => p.id).sort().join(',')"), seats, "the spectator sees the bracket's players");
+});
+
 if (require.main === module) run("TOURNAMENT").then(r => process.exit(r.fails.length ? 1 : 0));
 module.exports = { run: () => run("TOURNAMENT") };

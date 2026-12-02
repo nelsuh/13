@@ -80,6 +80,36 @@ test('the api needs a real Usion token', async () => {
   } finally { await s.close(); }
 });
 
+test('the tournament freezes one draw from signed-in attendance at the start', async () => {
+  const s = await setup();
+  const startsAt = Date.UTC(2026, 11, 3, 11);
+  const url = '/api/tournament';
+  const drawUrl = url + '?startsAt=' + startsAt;
+  const registration = { startsAt, registeredAt: startsAt - MIN, n: 'Alice' };
+  try {
+    s.setClock(startsAt - 1);
+    assert.equal((await s.call('POST', url, 'absent', registration)).status, 409);
+    assert.equal((await s.call('GET', drawUrl, 'guest')).data.players, null);
+
+    s.setClock(startsAt);
+    assert.equal((await s.call('POST', url, null, registration)).status, 401);
+    assert.equal((await s.call('POST', url, 'unregistered', { startsAt })).status, 400);
+    assert.equal((await s.call('POST', url, 'late', { ...registration, registeredAt: startsAt })).status, 400);
+    assert.equal((await s.call('POST', url, 'alice', { ...registration, id: 'impersonated' })).status, 200);
+    assert.equal((await s.call('POST', url, 'alice', registration)).status, 200);
+    assert.equal((await s.call('POST', url, 'bob', { ...registration, n: 'Bob' })).status, 200);
+    assert.equal((await s.call('GET', drawUrl, 'guest')).data.players, null);
+
+    s.setClock(startsAt + 6000);
+    const [one, two] = await Promise.all([s.call('GET', drawUrl, 'guest'), s.call('GET', drawUrl, 'bob')]);
+    assert.deepEqual(one.data, two.data);
+    assert.equal(one.data.openedAt, startsAt + 6000);
+    assert.deepEqual(one.data.players.map(p => p.id).sort(), ['alice', 'bob']);
+    assert.equal((await s.call('POST', url, 'late', registration)).status, 409);
+    assert.deepEqual((await s.call('GET', drawUrl, 'late')).data, one.data);
+  } finally { await s.close(); }
+});
+
 test('registered players get one push 3 minutes before the start, unless they turned it off', async () => {
   const s = await setup();
   try {

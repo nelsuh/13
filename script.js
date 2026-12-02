@@ -203,6 +203,9 @@ const STR = {
     tourStGuest: "Бүртгүүлээгүй",
     tourStRegistered: "Бүртгүүлсэн",
     tourStWaiting: "Ширээ бэлэн",
+    tourAllocating: "Ширээнд хуваарилж байна…",
+    tourKeepOpen: hm => "Та бүртгэгдсэн. Ирцээ баталгаажуулахын тулд " + hm + "-д 13 тоглоомоо нээлттэй байлгаарай.",
+    tourAttendanceCount: (here, registered) => here + " ирсэн · " + registered + " бүртгүүлсэн",
     tourStPlaying: "Тоглож байна",
     tourStQualified: "Шалгарсан",
     tourStEliminated: "Хасагдсан",
@@ -252,7 +255,9 @@ const STR = {
     tourRules: "ДҮРЭМ",
     tourRulesList: [
       (hm, close) => "Өдөр бүр " + hm + "-д эхэлнэ. Бүртгэл " + close + " хүртэл нээлттэй, ширээ " + hm + "-д хуваарилагдана.",
-      "Эхлэхээс 5 минутын өмнөөс апп-даа орж ирсэн бүртгэлтэй хүмүүсийг л санамсаргүйгээр 2–4 хүнтэй ширээнд аль болох тэнцүү хуваарилна. Ирээгүй хүн ширээнд суухгүй.",
+      (_, __, serverDraw) => serverDraw
+        ? "Эхлэх үед 13 тоглоомоо нээлттэй байлгаарай. Зөвхөн тухайн үед ирцээ баталгаажуулсан бүртгэлтэй тоглогчдыг 2–4 хүнтэй ширээнд хуваарилна."
+        : "Эхлэхээс 5 минутын өмнөөс апп-даа орж ирсэн бүртгэлтэй хүмүүсийг л санамсаргүйгээр 2–4 хүнтэй ширээнд аль болох тэнцүү хуваарилна. Ирээгүй хүн ширээнд суухгүй.",
       "Ширээ бүр 20 оноо хүртэл тоглож, ганц ялагч нь дараагийн шатанд гарна. Нэг нүүдэлд 60 секунд.",
       "Бүх ширээ дуусахаас өмнө дараагийн шат эхлэхгүй; шат хооронд 20 секунд. Ганц ширээ үлдвэл тэр нь финал.",
       "Эхлэх цагаас 30 секундийн дотор ширээндээ ороогүй хүн хасагдана. Бот нөхөхгүй.",
@@ -431,6 +436,9 @@ const STR = {
     tourStGuest: "Not registered",
     tourStRegistered: "Registered",
     tourStWaiting: "Table ready",
+    tourAllocating: "Assigning tables…",
+    tourKeepOpen: hm => "You're registered. Keep 13 open at " + hm + " to be seated.",
+    tourAttendanceCount: (here, registered) => here + " present · " + registered + " registered",
     tourStPlaying: "Playing",
     tourStQualified: "Qualified",
     tourStEliminated: "Eliminated",
@@ -479,7 +487,9 @@ const STR = {
     tourRules: "RULES",
     tourRulesList: [
       (hm, close) => "Starts every day at " + hm + ". Registration is open until " + close + "; tables are drawn at " + hm + ".",
-      "Registered players who are in the app in the 5 minutes before the start are seated at random at tables of 2–4, as evenly as possible. Nobody who isn't here gets a seat.",
+      (_, __, serverDraw) => serverDraw
+        ? "Keep 13 open at the start. Registered players whose attendance is confirmed then are assigned to tables of 2–4."
+        : "Registered players who are in the app in the 5 minutes before the start are seated at random at tables of 2–4, as evenly as possible. Nobody who isn't here gets a seat.",
       "Each table plays to 20 points; its single winner moves on. 60 seconds a turn.",
       "The next stage waits for every table; 20 s break between stages. One table left is the final.",
       "Not at your table within 30 seconds of the start = out. No bots fill in.",
@@ -5367,6 +5377,18 @@ function tourShuffle(ids, seed) {
 // counts for nobody — so every phone draws the same tables.
 const TOUR_CHECKIN_FROM = Date.UTC(2026, 11, 2);   // events from 2026-12-02 19:00 UB on (12-01 was drawn by the old build: its deploy crashed)
 const TOUR_CHECKIN_MS = 5 * 60 * 1000;
+const TOUR_SERVER_DRAW_FROM = Date.UTC(2026, 11, 3);
+const TOUR_ATTENDANCE_MS = 6000; // matches server/tournament.mjs
+function tourUsesServerDraw(startsAt) { return startsAt >= TOUR_SERVER_DRAW_FROM && startsAt === tourStartOn(startsAt); }
+// Keep clients still running the previous build out of the new games' state.
+function tourGamePrefix(startsAt) { return (tourUsesServerDraw(startsAt) ? "t13.v2." : TOUR_PREFIX) + startsAt; }
+function tourSameSeats(a, b) {
+  return Array.isArray(a) && a.length === b.length && new Set(a).size === b.length && a.every(id => b.includes(id));
+}
+function tourValidResult(startsAt, seats, result) {
+  return !!result && (result.w === null || seats.includes(result.w)) &&
+    (!tourUsesServerDraw(startsAt) || tourSameSeats(result.seats, seats));
+}
 function tourCheckinKey(startsAt) { return TOUR_PREFIX + startsAt + ".c"; }
 // QA: window.T13_TOUR_CHECKIN = true|false forces it either way.
 function tourUsesCheckin(startsAt) {
@@ -5403,16 +5425,20 @@ function tourPeople(startsAt, reg, daily) {
 // checkins: [{id, t}] (defaults to what tourLoad read for the current event).
 function tourDerive(startsAt, roster, results, now, checkins) {
   if (checkins === undefined) checkins = startsAt === tour.startsAt ? tour.checkins : [];
+  const serverDraw = tourUsesServerDraw(startsAt);
+  const draw = serverDraw && tour.draw && tour.draw.startsAt === startsAt ? tour.draw : null;
   const seen = new Set();
   // A row stamped at or after the draw came from a phone whose clock let it in
   // late; phones that froze the roster at the draw never saw it, so nobody counts
   // it (rows from older builds carry no stamp and count, as before).
-  const people = (roster || []).filter(p => p && typeof p.id === "string" &&
+  const people = (draw ? draw.players.concat(roster || []) : (roster || [])).filter(p => p && typeof p.id === "string" &&
       !(Number.isFinite(p.t) && p.t >= startsAt - TOUR_OPEN_MS) && !seen.has(p.id) && seen.add(p.id))
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   // here: ids checked in (null = no check-in for this event: everyone registered is drawn).
   let here = null;
-  if (tourUsesCheckin(startsAt)) {
+  if (serverDraw) {
+    here = new Set(draw ? draw.players.map(p => p.id) : []);
+  } else if (tourUsesCheckin(startsAt)) {
     here = new Set((checkins || []).filter(c => c && typeof c.id === "string" && tourInCheckinWindow(startsAt, Number(c.t))).map(c => c.id));
     people.forEach(p => { if (tourInCheckinWindow(startsAt, p.t)) here.add(p.id); });
   }
@@ -5420,9 +5446,10 @@ function tourDerive(startsAt, roster, results, now, checkins) {
                here: here ? people.filter(p => here.has(p.id)).map(p => p.id) : null,
                stages: [], championId: null, reason: null, nextStageAt: null };
   if (now < tt.closesAt) return tt;
+  if (serverDraw && !draw) { tt.phase = "allocating"; return tt; }
   let ids = tt.here ? tt.here.slice() : people.map(p => p.id);
   if (ids.length < 2) { tt.phase = "cancelled"; tt.reason = people.length >= 2 && tt.here ? "absent" : "few"; return tt; }
-  let stageStart = startsAt;
+  let stageStart = draw ? draw.openedAt : startsAt;
   for (let n = 1; n <= 12; n++) {
     const order = tourShuffle(ids, tourHash(startsAt + ":" + n));
     const res = (results && results[n]) || {};
@@ -5430,7 +5457,7 @@ function tourDerive(startsAt, roster, results, now, checkins) {
     const matches = tourTableSizes(ids.length).map((size, i) => {
       const playerIds = order.slice(off, off += size);
       const r = res[i + 1];
-      const valid = !!r && (r.w === null || playerIds.indexOf(r.w) >= 0);
+      const valid = tourValidResult(startsAt, playerIds, r);
       const m = { number: i + 1, playerIds, done: valid, winnerId: valid ? r.w : null,
                   at: valid ? Number(r.at) || stageStart : 0 };
       if (!m.done && now >= stageStart + TOUR_STALL_MS) { m.done = true; m.at = stageStart + TOUR_STALL_MS; }
@@ -5455,7 +5482,7 @@ function tourDerive(startsAt, roster, results, now, checkins) {
 function tourMyStatus(tt, id) {
   if (!tt.people.some(p => p.id === id)) return "guest";
   if (tt.championId === id) return "champion";
-  if (tt.phase === "registration") return "registered";
+  if (tt.phase === "registration" || tt.phase === "allocating") return "registered";
   if (tt.here && tt.here.indexOf(id) < 0) return "missed";      // registered, but not here for the draw
   if (tt.phase === "cancelled") return "eliminated";
   const stage = tt.stages[tt.stages.length - 1];
@@ -5469,6 +5496,7 @@ function tourMyStatus(tt, id) {
 // roster = tourPeople(reg, daily): today's rows and the standing ones, merged.
 const tour = { startsAt: 0, roster: [], checkins: [], reg: [], daily: [], results: {}, live: {}, loaded: false, busy: false, pollTimer: null, tickTimer: null,
                rosterFinal: false, stageFinal: {}, pollN: 0, dailyFixAt: 0, checkinBusy: false, checkinOpened: 0,
+               draw: null, loadPromise: null, rosterReadAt: 0, attendanceAt: 0, attendanceBusy: false, attended: 0, nextDrawPoll: 0, drawPrepared: 0,
                reported: {} };   // results we still owe the board: key#table → {stage, table, w}
 function tourShared() {
   const s = window.Usion && Usion.cloud && Usion.cloud.shared;
@@ -5481,12 +5509,17 @@ const TOUR_DAILY_STALE_MS = 7 * 24 * 3600 * 1000;   // a week without opening th
 function tourRebuildRoster() { tour.roster = tourPeople(tour.startsAt, tour.reg, tour.daily); }
 function tourIsDaily(id) { return tour.daily.some(p => p.id === id && !Number.isFinite(p.u)); }
 function tourIsToday(id) { return tour.reg.some(p => p.id === id); }
-function tourStageKey(startsAt, n) { return TOUR_PREFIX + startsAt + ".s" + n; }
-function tourLiveKey(startsAt, n) { return TOUR_PREFIX + startsAt + ".l" + n; }
+function tourStageKey(startsAt, n) { return tourGamePrefix(startsAt) + ".s" + n; }
+function tourLiveKey(startsAt, n) { return tourGamePrefix(startsAt) + ".l" + n; }
 function tourListOf(rec) { return rec && Array.isArray(rec.list) ? rec.list.filter(x => x && typeof x.id === "string") : []; }
+function tourLoad() {
+  if (!tourUsesServerDraw(tourCurrentStart(tourNow()))) return tourLoadState();
+  if (!tour.loadPromise) tour.loadPromise = tourLoadState().finally(() => { tour.loadPromise = null; });
+  return tour.loadPromise;
+}
 // Reads only what can still change: the registrations until shortly after the
 // draw, the stages not yet finished, and the live scores of the stage in play.
-async function tourLoad() {
+async function tourLoadState() {
   const shared = tourShared();
   if (!clockSync.tried) await syncClockSoon(3000);
   else syncClock();          // every 10 minutes, in the background
@@ -5495,23 +5528,34 @@ async function tourLoad() {
   if (startsAt !== tour.startsAt) {
     tour.startsAt = startsAt; tour.roster = []; tour.reg = []; tour.checkins = []; tour.results = {}; tour.live = {};
     tour.rosterFinal = false; tour.stageFinal = {}; tour.loaded = false;
+    tour.draw = null; tour.rosterReadAt = 0; tour.nextDrawPoll = 0;
   }
   // Outside the Usion app there is no signed-in player and no server to read:
   // say so on the card instead of waiting on a load that can never finish.
   if (!shared || !myId) { tour.loaded = true; return; }
   try {
+    const serverDraw = tourUsesServerDraw(startsAt);
     if (!tour.rosterFinal) {
       // The check-ins only matter from the window's opening on; before it, no read.
-      const wantChk = tourUsesCheckin(startsAt) && now >= startsAt - TOUR_OPEN_MS - TOUR_CHECKIN_MS;
+      const wantChk = !serverDraw && tourUsesCheckin(startsAt) && now >= startsAt - TOUR_OPEN_MS - TOUR_CHECKIN_MS;
       const got = await Promise.all([shared.get(tourRegKey(startsAt)), shared.get(TOUR_DAILY_KEY),
         wantChk ? shared.get(tourCheckinKey(startsAt)) : null]);
       tour.reg = tourListOf(got[0]);
       tour.daily = tourListOf(got[1]);
       if (wantChk) tour.checkins = tourListOf(got[2]);
       tourRebuildRoster();
+      tour.rosterReadAt = now;
       if (now >= startsAt - TOUR_OPEN_MS + TOUR_REG_SETTLE_MS) tour.rosterFinal = true;
       tourDailyUpkeep();
-      tourCheckIn();
+      if (!serverDraw) tourCheckIn();
+    }
+    if (serverDraw && !tour.draw) {
+      if (now < startsAt + TOUR_ATTENDANCE_MS || now < tour.nextDrawPoll) { tour.loaded = true; return; }
+      tour.nextDrawPoll = now + 1000;
+      const draw = await tourServerCall("GET", startsAt);
+      if (!draw || draw.startsAt !== startsAt || !Array.isArray(draw.players)) return;
+      tour.loaded = false;
+      tour.draw = draw;
     }
     for (let n = 1; n <= 12; n++) {
       const d = tourDerive(startsAt, tour.roster, tour.results, tourNow());
@@ -5536,7 +5580,8 @@ async function tourLoad() {
     if (d.phase === "complete") tourRecordChampion(d);
   } catch (e) {
     console.warn("tournament load failed", e);
-    tour.loaded = true;   // a dead, silent button is worse: a tap now retries and explains a failure
+    // A fresh draw must also have its results loaded before allowing room entry.
+    if (!tourUsesServerDraw(startsAt) || !tour.draw) tour.loaded = true;
   }
 }
 // Tables closed by hand, without a winner — exactly what the 50-minute stall
@@ -5583,7 +5628,8 @@ async function tourRegister(daily) {
   // reading must not turn a tap at 18:59:49 into a refusal.
   const tapRaw = Date.now();
   await syncClockSoon(4000, true);   // a fresh reading: this is the write the draw depends on
-  const open = tapRaw + clockSync.offset < tour.startsAt - TOUR_OPEN_MS - tourRegGuardMs();
+  const tappedAt = Math.floor(tapRaw + clockSync.offset);
+  const open = tappedAt < tour.startsAt - TOUR_OPEN_MS - tourRegGuardMs();
   if (!daily && !open) { tour.busy = false; tourRender(); return; }
   try {
     if (daily) {
@@ -5591,7 +5637,7 @@ async function tourRegister(daily) {
       await tourUpdate(TOUR_DAILY_KEY, cur => {
         if (has(cur)) return null;
         const now = tourNow();
-        return { v: 1, list: tourListOf(cur).concat([Object.assign(tourMe(), { t: now, seen: now })]) };
+        return { v: 1, list: tourListOf(cur).concat([Object.assign(tourMe(), { t: tappedAt, seen: now })]) };
       }, has);
       if (!open) toast(t("tourDailyFromTomorrow"));
     } else {
@@ -5599,10 +5645,10 @@ async function tourRegister(daily) {
       await tourUpdate(tourRegKey(tour.startsAt), cur => {
         if (has(cur)) return null;
         const list = tourListOf(cur);
-        list.push(Object.assign(tourMe(), { t: tourNow() }));
+        list.push(Object.assign(tourMe(), { t: tappedAt }));
         return { v: 1, list };
       }, has);
-      tour.reg = tour.reg.filter(x => x.id !== myId).concat([Object.assign(tourMe(), { t: tourNow() })]);
+      tour.reg = tour.reg.filter(x => x.id !== myId).concat([Object.assign(tourMe(), { t: tappedAt })]);
       tourRebuildRoster();
     }
     tour.rosterFinal = false;
@@ -5680,7 +5726,7 @@ function tourCheckIn() {
 function tourCheckinTick() {
   if (!tourShared() || !myId) return;
   const now = tourNow(), at = tour.startsAt || tourCurrentStart(now);
-  if (!tourUsesCheckin(at) || now < at - TOUR_OPEN_MS - TOUR_CHECKIN_MS || now >= at - TOUR_OPEN_MS) return;
+  if (tourUsesServerDraw(at) || !tourUsesCheckin(at) || now < at - TOUR_OPEN_MS - TOUR_CHECKIN_MS || now >= at - TOUR_OPEN_MS) return;
   const ov = document.getElementById("tourOverlay");
   const onScreen = !!ov && ov.classList.contains("show");
   if (!onScreen) tourLoad().then(() => {
@@ -5690,6 +5736,58 @@ function tourCheckinTick() {
   }).catch(() => {});
 }
 setInterval(tourCheckinTick, TOUR_POLL_MS);
+
+async function tourServerCall(method, startsAt, body) {
+  const token = tourAuthToken();
+  if (!token || typeof window.fetch !== "function") return null;
+  try {
+    const url = "/api/tournament" + (method === "GET" ? "?startsAt=" + startsAt : "");
+    const res = await window.fetch(url, { method, headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined });
+    return res.ok ? await res.json() : null;
+  } catch (_) { return null; }
+}
+function tourSendAttendance(at) {
+  const cut = at - TOUR_REG_GUARD_MS;
+  if (tour.attended === at || tour.attendanceBusy || tour.rosterReadAt < cut) return;
+  const today = tour.reg.find(p => p.id === myId && (!Number.isFinite(p.t) || p.t < cut));
+  const daily = tour.daily.find(p => p.id === myId && Number.isFinite(p.t) && p.t < cut &&
+    (!Number.isFinite(p.u) || p.u >= cut));
+  if (!today && !daily) return;
+  tour.attendanceBusy = true;
+  const player = tourMe(), registeredAt = Math.floor(today ? today.t || 0 : daily.t);
+  tourServerCall("POST", at, { startsAt: at, registeredAt, n: player.n, a: player.a }).then(rec => {
+    if (rec && rec.accepted) tour.attended = at;
+  }).finally(() => { tour.attendanceBusy = false; });
+}
+function tourServerTick() {
+  if (!myId || !tourShared() || document.visibilityState === "hidden" || typeof window.fetch !== "function") return;
+  const now = tourNow(), at = tourCurrentStart(now);
+  if (!tourUsesServerDraw(at) || now < at - 30000 || now > at + 20000) return;
+  if (now < at && tour.drawPrepared !== at && tourAuthToken()) {
+    tour.drawPrepared = at;
+    tourServerCall("GET", at); // authenticate before the short attendance window
+  }
+  const ov = document.getElementById("tourOverlay");
+  const visible = ov && ov.classList.contains("show");
+  if (now >= at && now < at + TOUR_ATTENDANCE_MS && tour.startsAt === at) tourSendAttendance(at);
+  if (now >= at && tour.startsAt === at && tour.roster.some(p => p.id === myId) && tour.checkinOpened !== at) {
+    tour.checkinOpened = at;
+    if (!visible) { openTournament(); return; }
+  }
+  if (now - tour.attendanceAt < 1000) return;
+  const rosterNeeded = tour.startsAt !== at || tour.rosterReadAt < at - TOUR_REG_GUARD_MS &&
+    (now >= at - TOUR_REG_GUARD_MS || now - tour.rosterReadAt >= TOUR_POLL_MS);
+  if (rosterNeeded || (visible && now >= at + TOUR_ATTENDANCE_MS && (!tour.draw || !tour.loaded))) {
+    tour.attendanceAt = now;
+    tourLoad().then(() => {
+      if (tour.startsAt === at && tourNow() >= at && tourNow() < at + TOUR_ATTENDANCE_MS &&
+          document.visibilityState !== "hidden") tourSendAttendance(at);
+      tourRender();
+    });
+  }
+}
+setInterval(tourServerTick, 1000);
 // Keeping the standing list honest, at most once an hour per phone: our own
 // row says we are still around; a row nobody has opened the game with for a
 // week is signed out; rows signed out days ago are dropped. Every change is a
@@ -5720,17 +5818,27 @@ function tourDailyUpkeep() {
 // File a table's winner (null = nobody). The first result filed stands; we keep
 // owing ours until the board shows one, so a write lost in a race comes back.
 function tourReport(startsAt, stage, table, winnerId, fixedAt) {
+  let seats = null;
+  if (tourUsesServerDraw(startsAt)) {
+    const tt = tourDerive(startsAt, tour.roster, tour.results, tourNow());
+    const match = tt.stages[stage - 1]?.matches[table - 1];
+    if (!match || (winnerId !== null && !match.playerIds.includes(winnerId))) return;
+    seats = match.playerIds;
+    if (tourCtx && tourCtx.startsAt === startsAt && tourCtx.stage === stage && tourCtx.table === table &&
+        !tourSameSeats(tourCtx.roster, seats)) return;
+  }
   const key = tourStageKey(startsAt, stage);
   const id = key + "#" + table;
   if (tour.reported[id] && tour.reported[id].inFlight) return;
-  const entry = { stage, table, w: winnerId, at: fixedAt, inFlight: true };
+  const entry = { startsAt, stage, table, seats, w: winnerId, at: fixedAt, inFlight: true };
   tour.reported[id] = entry;
   const at = Number.isFinite(fixedAt) ? fixedAt : tourNow();
-  const filed = rec => !!rec && !!rec.t && rec.t[table] !== undefined;
+  const filed = rec => !!rec && !!rec.t && (seats ? tourValidResult(startsAt, seats, rec.t[table]) : rec.t[table] !== undefined);
   tourUpdate(key, cur => {
     if (filed(cur)) return null;
     const tt = Object.assign({}, cur && cur.t);
     tt[table] = { w: winnerId, at };
+    if (seats) tt[table].seats = seats;
     return { v: 1, t: tt };
   }, filed).then(rec => {
     delete tour.reported[id];
@@ -5743,8 +5851,11 @@ function tourReassert() {
   Object.keys(tour.reported).forEach(k => {
     const e = tour.reported[k];
     if (e.inFlight) return;
+    if (e.startsAt !== tour.startsAt) { delete tour.reported[k]; return; }
     const res = tour.results[e.stage];
-    if (res && res[e.table] !== undefined) { delete tour.reported[k]; return; }
+    if (res && (e.seats ? tourValidResult(e.startsAt, e.seats, res[e.table]) : res[e.table] !== undefined)) {
+      delete tour.reported[k]; return;
+    }
     tourReport(tour.startsAt, e.stage, e.table, e.w, e.at);
   });
 }
@@ -5754,7 +5865,7 @@ function tourCleanup() {
   if (!shared || typeof shared.keys !== "function" || typeof shared.remove !== "function") return;
   Promise.resolve().then(() => shared.keys()).then(keys => {
     (keys || []).forEach(k => {
-      const m = /^t13\.v1\.(\d+)\./.exec(k);
+      const m = /^t13\.v[12]\.(\d+)\./.exec(k);
       if (m && Number(m[1]) < tourNow() - TOUR_KEEP_MS) Promise.resolve(shared.remove(k)).catch(() => {});
     });
   }).catch(() => {});
@@ -5811,16 +5922,23 @@ function tourCloseEmptyTables() {
     if (!Array.isArray(keys)) throw new Error("no key list to check the tables' pictures against");
     const seen = new Set(keys);
     const res = tour.results[stage.number] || {};
+    const seats = n => stage.matches[n - 1].playerIds;
+    const filed = (rec, n) => tourUsesServerDraw(startsAt) ? tourValidResult(startsAt, seats(n), rec[n]) : rec[n] !== undefined;
     const empty = roomless(rooms, first)
-      .filter(n => res[n] === undefined && !seen.has(tourWatchKey(startsAt, stage.number, n)));
+      .filter(n => !filed(res, n) && !seen.has(tourWatchKey(startsAt, stage.number, n)));
     if (!empty.length) return;
     const key = tourStageKey(startsAt, stage.number);
     return tourUpdate(key, cur => {
       const t0 = Object.assign({}, cur && cur.t);
       let changed = false;
-      empty.forEach(n => { if (t0[n] === undefined) { t0[n] = { w: null, at: closeAt }; changed = true; } });
+      empty.forEach(n => {
+        if (filed(t0, n)) return;
+        t0[n] = { w: null, at: closeAt };
+        if (tourUsesServerDraw(startsAt)) t0[n].seats = seats(n);
+        changed = true;
+      });
       return changed ? { v: 1, t: t0 } : null;
-    }, cur => !!cur && !!cur.t && empty.every(n => cur.t[n] !== undefined)).then(rec => {
+    }, cur => !!cur && !!cur.t && empty.every(n => filed(cur.t, n))).then(rec => {
       if (tour.startsAt === Number(doneKey.split(":")[0])) tour.results[stage.number] = rec.t;
       tourRender();
     });
@@ -5858,13 +5976,14 @@ function tourCloseDeadTables() {
     Promise.resolve().then(() => shared.get(tourWatchKey(startsAt, stage.number, m.number))).then(rec => {
       if (tour.startsAt !== startsAt) return;
       const k = startsAt + ":" + stage.number + ":" + m.number;
-      const sig = rec && rec.at != null ? String(rec.at) : "none";
+      const picture = tourSnapshotMatches(rec, m.playerIds, startsAt) ? rec : null;
+      const sig = picture && picture.at != null ? String(picture.at) : "none";
       const seen = tourDeadSeen[k], t0 = tourNow();
       if (!seen || seen.sig !== sig) { tourDeadSeen[k] = { sig, since: t0 }; return; }
       if (t0 - seen.since < TOUR_DEAD_MS) return;
       const res = tour.results[stage.number];
-      if (res && res[m.number] !== undefined) return;
-      const w = rec && rec.w != null && m.playerIds.indexOf(rec.w) >= 0 ? rec.w : null;
+      if (res && tourValidResult(startsAt, m.playerIds, res[m.number])) return;
+      const w = picture && picture.w != null && m.playerIds.includes(picture.w) ? picture.w : null;
       console.warn("tournament: closing table " + stage.number + "/" + m.number + ", no sign of life for " + Math.round((t0 - seen.since) / 1000) + " s");
       tourReport(startsAt, stage.number, m.number, w);
     }).catch(() => {});
@@ -5894,7 +6013,7 @@ function tourWhen(ms, now) {
   return same ? t("tourToday", tourFmtClock(ms)) : t("tourTomorrow", tourFmtClock(ms));
 }
 function tourPerson(id) {
-  const p = tour.roster.find(x => x && x.id === id);
+  const p = (tour.draw && tour.draw.players.find(x => x.id === id)) || tour.roster.find(x => x && x.id === id);
   return p ? { id, name: p.n || "?", avatar: p.a || null } : { id, name: "?", avatar: null };
 }
 function openTournament() {
@@ -5913,7 +6032,8 @@ function openTournament() {
     const visible = ov && ov.classList.contains("show");
     tour.pollN++;
     // On the screen: every 10 s. At a table: every 30 s, only to re-file a lost result.
-    if (visible || ((tourCtx || tourWatching) && tour.pollN % 3 === 0)) tourLoad().then(tourRender);
+    if (visible || (tourWatching && (!tourWatching.snap || tourWatching.snap.lobby)) ||
+        ((tourCtx || tourWatching) && tour.pollN % 3 === 0)) tourLoad().then(tourRender);
   }, TOUR_POLL_MS);
   if (!tour.tickTimer) tour.tickTimer = setInterval(() => {
     if (ov && ov.classList.contains("show")) tourRender();
@@ -5954,11 +6074,12 @@ function tourRender() {
   const notice = document.getElementById("tourNotice");
   if (notice) { const txt = tourScheduleNotice(now); notice.textContent = txt; notice.hidden = !txt; }
   set("tourCountdown", now < tt.startsAt ? t("tourStartsIn", tourFmtLeft(tt.startsAt - now)) : "");
-  set("tourCount", t("tourRegistered", tt.people.length));
+  set("tourCount", tour.draw && tour.draw.startsAt === tt.startsAt
+    ? t("tourAttendanceCount", tt.here.length, tt.people.length) : t("tourRegistered", tt.people.length));
   const pill = document.getElementById("tourStatus");
   const cancelled = tt.phase === "cancelled" && st !== "champion";
   if (pill) {
-    pill.textContent = t(cancelled ? "tourStCancelled" : stLabel[st]);
+    pill.textContent = t(tt.phase === "allocating" ? "tourAllocating" : cancelled ? "tourStCancelled" : stLabel[st]);
     pill.className = "tour-pill st-" + (cancelled ? "cancelled" : st);
   }
 
@@ -5977,13 +6098,16 @@ function tourRender() {
       if (!daily) dly = "daily";
     } else {
       const chkFrom = tt.closesAt - TOUR_CHECKIN_MS;
-      if (!tt.here) note = daily ? t("tourNoteRegDaily", tourFmtClock(tt.closesAt)) : t("tourNoteRegDone", tourFmtClock(tt.closesAt));
+      if (tourUsesServerDraw(tt.startsAt)) note = t("tourKeepOpen", tourFmtClock(tt.startsAt));
+      else if (!tt.here) note = daily ? t("tourNoteRegDaily", tourFmtClock(tt.closesAt)) : t("tourNoteRegDone", tourFmtClock(tt.closesAt));
       else if (tt.here.indexOf(myId) >= 0) note = t("tourNoteCheckin", tourFmtClock(tt.closesAt));
       else if (now >= chkFrom) note = t("tourNoteCheckinPending");
       else note = t("tourNoteRegDoneCheckin", tourFmtClock(chkFrom), tourFmtClock(tt.closesAt));
       if (!daily) dly = "make";
       sec = daily ? "stop" : regOpen ? "withdraw" : null;
     }
+  } else if (tt.phase === "allocating") {
+    // The status pill describes the active allocation. No room exists yet.
   } else if (st === "missed") {
     note = t("tourNoteMissed"); act = "menu";
   } else if (tt.phase === "cancelled") {
@@ -6000,7 +6124,8 @@ function tourRender() {
   } else if (st === "eliminated") { note = t("tourNoteEliminated"); act = "menu"; }
   else if (st === "champion") { note = t("tourNoteChampion"); act = null; }   // the share button is their next step
   // After the event, or out of it: the standing registration is still on offer.
-  if (tt.phase !== "registration" && (st === "guest" || st === "eliminated" || st === "champion" || tt.phase === "cancelled")) {
+  if (tt.phase !== "registration" && tt.phase !== "allocating" &&
+      (st === "guest" || st === "eliminated" || st === "champion" || tt.phase === "cancelled")) {
     if (daily) sec = "stop"; else dly = "daily";
   }
   if (!tourShared() || !myId) { note = t("tourNoCloud"); sec = null; dly = null; }
@@ -6120,11 +6245,12 @@ function tourFillRules() {
   title.textContent = t("tourRules");
   list.innerHTML = "";
   t("tourRulesList").forEach(line => list.appendChild(tourEl("li", null,
-    typeof line === "function" ? line(tourFmtClock(at), tourFmtClockS(at - TOUR_OPEN_MS - TOUR_REG_GUARD_MS)) : line)));
+    typeof line === "function" ? line(tourFmtClock(at), tourFmtClockS(at - TOUR_OPEN_MS - TOUR_REG_GUARD_MS), tourUsesServerDraw(at)) : line)));
 }
 
 // ── At the table ──
 function tourEnterTable() {
+  if (tourUsesServerDraw(tour.startsAt) && !tour.loaded) return;
   const now = tourNow();
   const tt = tourDerive(tour.startsAt, tour.roster, tour.results, now);
   const stage = tt.stages[tt.stages.length - 1];
@@ -6134,6 +6260,9 @@ function tourEnterTable() {
   if (!(window.Usion && Usion.game)) { toast(t("tourNoCloud")); return; }
   const tkey = tourTableKey(stage.number, m.number);
   if (!tourArrivedAt[tkey]) tourArrivedAt[tkey] = now;
+  if (tourUsesServerDraw(tt.startsAt) && online && !tourCtx) {
+    try { Usion.game.leave(); } catch (_) {}
+  }
   tourCtx = { startsAt: tt.startsAt, stage: stage.number, table: m.number, roster: m.playerIds.slice(),
               startAt: stage.startAt, isFinal: stage.isFinal, walkover: false, arrivedAt: tourArrivedAt[tkey] };
   document.getElementById("tourOverlay").classList.remove("show");
@@ -6170,7 +6299,7 @@ function tourEnterTable() {
 // REST (POST {apiUrl}/games/rooms), publishes its id in the shared record
 //   t13.v1.<startsAt>.r<stage>  {v, t:{<table>: roomId}}
 // and everybody else joins it (POST /games/rooms/{id}/join) before game:join.
-function tourRoomKey(startsAt, stage) { return TOUR_PREFIX + startsAt + ".r" + stage; }
+function tourRoomKey(startsAt, stage) { return tourGamePrefix(startsAt) + ".r" + stage; }
 function tourRestBase() {
   const cfg = (window.Usion && Usion.config) || {};
   return cfg.apiUrl ? String(cfg.apiUrl).replace(/\/+$/, "") : null;
@@ -6290,7 +6419,7 @@ function tourClosedUnderUs() {
   const ctx = tourCtx;
   if (ctx.over || ctx.startsAt !== tour.startsAt) return false;
   const res = (tour.results[ctx.stage] || {})[ctx.table];
-  if (res === undefined || (ctx.walkover && res && res.w === ctx.filedW)) return false;
+  if (!tourValidResult(ctx.startsAt, ctx.roster, res) || (ctx.walkover && res.w === ctx.filedW)) return false;
   tourSkip[tourTableKey(ctx.stage, ctx.table)] = true;
   tourBackToScreen();
   if (!res || res.w == null) toast(t("tourTableClosed"));
@@ -6613,7 +6742,14 @@ const TOUR_WATCH_MS = 2000;
 const TOUR_WATCH_GIVEUP_MS = 15000;
 const TOUR_BEAT_MS = 15000;
 const TOUR_DEAD_MS = 3 * 60 * 1000;
-function tourWatchKey(startsAt, stage, table) { return TOUR_PREFIX + startsAt + ".w" + stage + "." + table; }
+function tourWatchKey(startsAt, stage, table) { return tourGamePrefix(startsAt) + ".w" + stage + "." + table; }
+function tourSnapshotMatches(snap, seats, startsAt) {
+  if (!snap || !Array.isArray(snap.ps) || snap.ps.length < 2 || snap.ps.length > seats.length) return false;
+  if (tourUsesServerDraw(startsAt) && !tourSameSeats(snap.seats, seats)) return false;
+  const ids = snap.ps.map(p => p && p.id);
+  return new Set(ids).size === ids.length && ids.every(id => seats.includes(id)) &&
+    (!snap.lobby || ids.length === seats.length) && (snap.w == null || ids.includes(snap.w));
+}
 let tourWatchSig = "", tourWatchPubAt = 0;
 function tourLobbyPicture() {
   return { lobby: 1, ps: tourCtx.roster.map(id => {
@@ -6644,6 +6780,7 @@ function tourPublishWatch(final, champId) {
     const tp = trickPlays.slice(-4).map(x => ({ s: x.seat, c: x.combo.cards.map(cardWire) }));
     body = { r: tourLiveRound, deal: !!dealActive, turn: dealActive ? turn : -1, w: champId == null ? null : champId, ps, tp };
   }
+  if (tourUsesServerDraw(tourCtx.startsAt)) body.seats = tourCtx.roster;
   const sig = JSON.stringify(body);
   if (sig === tourWatchSig && !final && now - tourWatchPubAt < TOUR_BEAT_MS) return;
   tourWatchSig = sig; tourWatchPubAt = now;
@@ -6670,7 +6807,7 @@ function tourPublishWatch(final, champId) {
 //   t13.v1.<startsAt>.v<stage>.<table>  {v, ids:{<userId>: at}}
 // The players at the table read the same record every TOUR_VIEW_READ_MS.
 const TOUR_VIEW_BEAT_MS = 20000, TOUR_VIEW_TTL_MS = 45000, TOUR_VIEW_READ_MS = 15000;
-function tourViewKey(startsAt, stage, table) { return TOUR_PREFIX + startsAt + ".v" + stage + "." + table; }
+function tourViewKey(startsAt, stage, table) { return tourGamePrefix(startsAt) + ".v" + stage + "." + table; }
 function tourViewCount(rec, now) {
   const ids = rec && rec.ids && typeof rec.ids === "object" ? rec.ids : {};
   return Object.keys(ids).filter(id => now - Number(ids[id]) < TOUR_VIEW_TTL_MS).length;
@@ -6739,8 +6876,11 @@ function tourAnimatePlay(seat) {
 let tourWatching = null;   // {startsAt, stage, table, timer, beat, snap, gotAt, playKey}
 function tourStartWatch(stage, table) {
   if (!tourShared() || !stage || !table || tourCtx || gameStarted) return;
+  const draw = tourDerive(tour.startsAt, tour.roster, tour.results, tourNow());
+  const match = draw.stages[stage - 1]?.matches[table - 1];
+  if (!match || match.done) { tourRender(); return; }
   tourStopWatch(true);
-  tourWatching = { startsAt: tour.startsAt, stage, table, snap: null, gotAt: 0, timer: null };
+  tourWatching = { startsAt: tour.startsAt, stage, table, seats: match.playerIds, snap: null, gotAt: 0, timer: null };
   document.getElementById("tourOverlay").classList.remove("show");
   document.body.classList.remove("tour-open");
   document.body.classList.add("spectating");
@@ -6750,7 +6890,7 @@ function tourStartWatch(stage, table) {
     if (tourWatching !== w) return;
     Promise.resolve().then(() => tourShared().get(tourWatchKey(w.startsAt, w.stage, w.table))).then(rec => {
       if (tourWatching !== w) return;
-      if (rec && Array.isArray(rec.ps) && rec.ps.length >= 2 && rec.ps.length <= 4 && (!w.snap || rec.at !== w.snap.at)) {
+      if (tourSnapshotMatches(rec, w.seats, w.startsAt) && (!w.snap || rec.at !== w.snap.at)) {
         w.snap = rec; w.gotAt = tourNow();
       }
       // A picture that stopped changing: nobody is at that table any more.
@@ -6800,6 +6940,21 @@ function tourStopWatch(quiet) {
 // go back to the tournament screen, which sits you down (tourMaybeAutoEnter).
 function tourWatchCheckMine() {
   const tt = tourDerive(tour.startsAt, tour.roster, tour.results, tourNow());
+  const w = tourWatching;
+  const watched = tt.stages[w.stage - 1]?.matches[w.table - 1];
+  if (w.startsAt !== tt.startsAt || !watched || !tourSameSeats(w.seats, watched.playerIds) ||
+      (watched.done && watched.winnerId === null)) {
+    toast(t("tourWatchNone"));
+    tourStopWatch();
+    return;
+  }
+  if (watched.done && (!w.snap || w.snap.lobby)) {
+    if (w.timer) clearInterval(w.timer);
+    if (w.giveUp) clearTimeout(w.giveUp);
+    w.timer = w.giveUp = null;
+    turnLine.textContent = t("tourWatchWinner", shortName(tourPerson(watched.winnerId).name));
+    turnLine.className = "turn-line mine";
+  }
   const st = tourMyStatus(tt, myId);
   if (st !== "waiting" && st !== "playing") return;
   const stage = tt.stages[tt.stages.length - 1];
@@ -6830,7 +6985,8 @@ function tourRenderWatch() {
     turnLine.textContent = t("tourWatchWaiting"); turnLine.className = "turn-line";
     return;
   }
-  const nameOf = p => !p ? "?" : p.id === myId ? t("you") : (p.n || (p.id ? tourPerson(p.id).name : "?"));
+  const nameOf = p => !p ? "?" : p.id === myId ? t("you") :
+    (tourUsesServerDraw(w.startsAt) ? tourPerson(p.id).name : (p.n || tourPerson(p.id).name));
   const champ = snap.w != null ? snap.ps.find(p => p.id === snap.w) : null;
   // Point the renderers at the snapshot…
   const saved = { players, hands, numPlayers, mySeat, turn, dealActive, trickPlays, roomPlayerIds, online, turnLeft };

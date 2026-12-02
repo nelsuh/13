@@ -11,6 +11,8 @@
 //   POST   /api/reminder/event      { startsAt, daily? }  "I registered for this event (every evening)"
 //   DELETE /api/reminder/event      { startsAt, daily? }  "I withdrew (from every evening too)"
 //   GET    /api/time                → { now }   server clock, no token (tournament timing)
+//   POST   /api/tournament         { startsAt, registeredAt, n, a }   confirm attendance at the start
+//   GET    /api/tournament         ?startsAt=…   read the frozen draw after attendance closes
 //
 // Every /api call carries the Usion iframe token (Authorization: Bearer …); the
 // player id comes from Usion's verify-token, never from the client.
@@ -22,6 +24,7 @@ import { createIdentity, createNotifier } from './usion.mjs';
 import { memoryStore, mongoStore } from './store.mjs';
 import { attachSockets } from './sockets.mjs';
 import { tourCurrentStart } from './schedule.mjs';
+import { tournamentRequest } from './tournament.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Only the game itself is public: never the server code, tests or .git.
@@ -67,13 +70,19 @@ export function createApp({ store, identity, notifier, leadMs = 180000, now = ()
   // An event a client may register: today's or tomorrow's, nothing far off or long past.
   const validStart = (v) => Number.isSafeInteger(v) && v > now() - 60 * 60 * 1000 && v < now() + 2 * DAY;
 
-  async function api(req, res, pathname) {
+  async function api(req, res, pathname, searchParams) {
     const token = /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1];
     let user;
     try { user = await identity.verify(token); }
     catch { return json(res, 503, { error: 'usion_unavailable' }); }
     if (!user) return json(res, 401, { error: 'unauthorized' });
     const body = ['PUT', 'POST', 'DELETE'].includes(req.method) ? await readBody(req) : {};
+
+    if (pathname === '/api/tournament') {
+      const startsAt = req.method === 'GET' ? Number(searchParams.get('startsAt')) : body.startsAt;
+      const [status, data] = await tournamentRequest(store, req.method, user.id, startsAt, body, now());
+      return json(res, status, data);
+    }
 
     if (pathname === '/api/reminder' && req.method === 'GET') {
       // Opening the tournament keeps an «every evening» subscription alive.
@@ -103,14 +112,14 @@ export function createApp({ store, identity, notifier, leadMs = 180000, now = ()
   }
 
   async function handle(req, res) {
-    const { pathname } = new URL(req.url, 'http://x');
+    const { pathname, searchParams } = new URL(req.url, 'http://x');
     try {
       if (pathname === '/health' || pathname === '/healthz') return json(res, 200, { ok: true, store: store.kind, notify: notifier.enabled });
       // The tournament's clock. Every phone runs the event on its own clock, and a
       // phone set by hand can be minutes off: it registers after the draw, deals
       // early, stamps results in the future. The page measures its offset from this.
       if (pathname === '/api/time' && (req.method === 'GET' || req.method === 'HEAD')) return json(res, 200, { now: now() });
-      if (pathname.startsWith('/api/')) return await api(req, res, pathname);
+      if (pathname.startsWith('/api/')) return await api(req, res, pathname, searchParams);
       if ((req.method === 'GET' || req.method === 'HEAD') && await serveStatic(req, res, pathname)) return;
       res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('Not found');
     } catch (e) {
