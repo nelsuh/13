@@ -77,39 +77,46 @@ test('the api needs a real Usion token', async () => {
     assert.equal((await s.call('GET', '/api/reminder')).status, 401);
     const r = await s.call('GET', '/api/reminder', 'u1');
     assert.equal(r.status, 200);
-    assert.deepEqual(r.data, { configured: true, decided: false, enabled: false, daily: false, events: [], lead_ms: 180000 });
+    assert.deepEqual(r.data, { configured: true, decided: false, enabled: false, daily: false, events: [], lead_ms: 120000 });
   } finally { await s.close(); }
 });
 
-test('the tournament freezes one draw from signed-in attendance at the start', async () => {
+test('the tournament draws only registered players who checked in from 18:58 through the start', async () => {
   const s = await setup();
   const startsAt = Date.UTC(2026, 11, 3, 11);
   const url = '/api/tournament/v3';
   const drawUrl = url + '?startsAt=' + startsAt;
   const registration = { startsAt, kind: 'today', n: 'Alice' };
   try {
-    s.setClock(startsAt - MIN);
-    for (const player of ['alice', 'bob', 'absent']) {
+    s.setClock(startsAt - 3 * MIN);
+    for (const player of ['alice', 'bob', 'absent', 'withdrew']) {
       assert.equal((await s.call('POST', url + '/registration', player, { ...registration, n: player })).status, 200);
     }
-    s.setClock(startsAt - 1);
+    s.setClock(startsAt - 2 * MIN - 1);
     assert.equal((await s.call('POST', url, 'absent', registration)).status, 409);
     assert.equal((await s.call('GET', drawUrl, 'guest')).data.players, null);
 
-    s.setClock(startsAt);
+    s.setClock(startsAt - 2 * MIN);
     assert.equal((await s.call('POST', url, null, registration)).status, 401);
     assert.equal((await s.call('POST', url, 'unregistered', { startsAt, registeredAt: startsAt - MIN })).status, 403);
-    assert.equal((await s.call('POST', url + '/registration', 'late', registration)).status, 409);
     assert.equal((await s.call('POST', url, 'alice', { ...registration, id: 'impersonated' })).status, 200);
     assert.equal((await s.call('POST', url, 'alice', registration)).status, 200);
+    assert.equal((await s.call('POST', url, 'withdrew', registration)).status, 200);
+    s.setClock(startsAt - MIN);
+    assert.equal((await s.call('POST', url + '/registration', 'withdrew', { startsAt, kind: 'withdraw' })).status, 200);
+
+    s.setClock(startsAt + 2000);
+    assert.equal((await s.call('POST', url + '/registration', 'late', registration)).status, 409);
     assert.equal((await s.call('POST', url, 'bob', { ...registration, n: 'Bob' })).status, 200);
     assert.equal((await s.call('GET', drawUrl, 'guest')).data.players, null);
+    s.setClock(startsAt + 2001);
+    assert.equal((await s.call('POST', url, 'absent', registration)).status, 409);
 
-    s.setClock(startsAt + 6000);
+    s.setClock(startsAt + 3000);
     assert.equal((await s.call('GET', '/api/tournament?startsAt=' + startsAt, 'guest')).status, 426);
     const [one, two] = await Promise.all([s.call('GET', drawUrl, 'guest'), s.call('GET', drawUrl, 'bob')]);
     assert.deepEqual(one.data, two.data);
-    assert.equal(one.data.openedAt, startsAt + 6000);
+    assert.equal(one.data.openedAt, startsAt + 3000);
     assert.deepEqual(one.data.players.map(p => p.id).sort(), ['alice', 'bob']);
     assert.equal(one.data.registered.length, 3);
     assert.equal((await s.call('POST', url, 'late', registration)).status, 409);
@@ -132,7 +139,7 @@ test('tournament tables advance unattended, survive restart, and reject third-pa
     for (const id of entrants) await s.call('POST', url + '/registration', id, { startsAt, kind: 'today', n: id });
     s.setClock(startsAt);
     for (const id of entrants) await s.call('POST', url, id, { startsAt });
-    const begin = startsAt + 6000;
+    const begin = startsAt + 3000;
     s.setClock(begin);
     await s.app.runTournament();
     const bracket = (await s.call('GET', drawUrl, 'viewer')).data;
@@ -151,6 +158,7 @@ test('tournament tables advance unattended, survive restart, and reject third-pa
     await Promise.all(winners.map(id => s.call('POST', tableUrl, id, command(2, 1, 'join'))));
     const watched = (await tableView(2, 1, 'viewer', true)).data.state;
     assert.equal(watched.game.phase, 'playing');
+    assert.equal(watched.room.deadline, 30000);
     assert.deepEqual(watched.game.myHand, []);
     assert.equal(watched.game.reveal, null);
     const id = watched.game.players[watched.game.turn].id;
@@ -170,7 +178,15 @@ test('tournament tables advance unattended, survive restart, and reject third-pa
     s = await setup({ store });
     s.setClock(next.nextStageAt);
     assert.deepEqual((await tableView(2, 1, id)).data.state.game, current);
-    s.setClock(next.nextStageAt + 181000);
+    for (const elapsed of [10000, 20000, 29999]) {
+      s.setClock(next.nextStageAt + elapsed);
+      for (const player of winners) await s.call('POST', tableUrl, player, command(2, 1, 'join'));
+    }
+    assert.equal((await tableView(2, 1, id)).data.state.game.moveNo, current.moveNo);
+    s.setClock(next.nextStageAt + 30000);
+    await s.app.runTournament();
+    assert.equal((await tableView(2, 1, id)).data.state.game.moveNo, current.moveNo + 1);
+    s.setClock(next.nextStageAt + 211000);
     await s.app.runTournament();
     const closed = (await s.call('GET', drawUrl, 'viewer')).data;
     assert.equal(closed.phase, 'cancelled');
@@ -209,7 +225,7 @@ test('a complete tournament records its champion on the server exactly once', as
     for (const id of ids) assert.equal((await s.call('POST', url + '/registration', id, { startsAt: start, kind: 'today', n: id })).status, 200);
     s.setClock(start);
     for (const id of ids) assert.equal((await s.call('POST', url, id, { startsAt: start })).status, 200);
-    s.setClock(start + 6000);
+    s.setClock(start + 3000);
     await s.app.runTournament();
     for (const id of ids) assert.equal((await play(id, 'join')).status, 200);
     let state;
@@ -241,7 +257,7 @@ test('a complete tournament records its champion on the server exactly once', as
   } finally { await s.close(); }
 });
 
-test('registered players get one push 3 minutes before the start, unless they turned it off', async () => {
+test('registered players get one push when check-in opens, unless they turned it off', async () => {
   const s = await setup();
   try {
     const startsAt = s.clock + 60 * MIN;
@@ -262,17 +278,17 @@ test('registered players get one push 3 minutes before the start, unless they tu
 
     assert.deepEqual((await s.call('GET', '/api/reminder', 'alice')).data.events, [startsAt]);
 
-    s.setClock(startsAt - 3 * MIN - 1000);
+    s.setClock(startsAt - 2 * MIN - 1000);
     await s.app.runDue();
-    assert.equal(s.pushes.length, 0, 'nothing before the 3-minute mark');
+    assert.equal(s.pushes.length, 0, 'nothing before check-in opens');
 
-    s.setClock(startsAt - 3 * MIN + 5000);
+    s.setClock(startsAt - 2 * MIN + 5000);
     await s.app.runDue();
     await s.app.runDue();
     assert.deepEqual(s.pushes.map(p => p.body.user_id).sort(), ['alice', 'bob', 'carol']);
     const a = s.pushes.find(p => p.body.user_id === 'alice'), b = s.pushes.find(p => p.body.user_id === 'bob');
-    assert.match(a.body.title, /3 минутын дараа/);
-    assert.match(b.body.title, /starts in 3 minutes/);
+    assert.match(a.body.title, /2 минутын дараа/);
+    assert.match(b.body.title, /starts in 2 minutes/);
     assert.equal(a.body.path, '/tournament');
     assert.equal(a.url, 'https://api.test/services/svc13/notify');
     assert.equal(a.sig, createHmac('sha256', SECRET).update(a.raw).digest('hex'), 'signed with the service secret');
@@ -289,13 +305,13 @@ test('a failed push is retried a minute later, but never after the start', async
     const startsAt = s.clock + 30 * MIN;
     await s.call('PUT', '/api/reminder', 'alice', { enabled: true });
     await s.call('POST', '/api/reminder/event', 'alice', { startsAt });
-    s.setClock(startsAt - 3 * MIN);
+    s.setClock(startsAt - 2 * MIN);
     await s.app.runDue();
     assert.equal(s.pushes.length, 0);
-    s.setClock(startsAt - 3 * MIN + 30000);
+    s.setClock(startsAt - 2 * MIN + 30000);
     await s.app.runDue();
     assert.equal(s.pushes.length, 0, 'waits out the retry minute');
-    s.setClock(startsAt - 2 * MIN + 1000);
+    s.setClock(startsAt - MIN + 1000);
     await s.app.runDue();
     assert.equal(s.pushes.length, 1);
 
@@ -304,7 +320,7 @@ test('a failed push is retried a minute later, but never after the start', async
       const at = s2.clock + 30 * MIN;
       await s2.call('PUT', '/api/reminder', 'bob', { enabled: true });
       await s2.call('POST', '/api/reminder/event', 'bob', { startsAt: at });
-      s2.setClock(at - 3 * MIN); await s2.app.runDue();
+      s2.setClock(at - 2 * MIN); await s2.app.runDue();
       s2.setClock(at + 1000); await s2.app.runDue();
       assert.equal(s2.pushes.length, 0, 'too late to be useful');
     } finally { await s2.close(); }
@@ -339,17 +355,17 @@ test('«every evening» registrants are reminded for every event, while they kee
     await s.call('PUT', '/api/reminder', 'otto', { enabled: true });
     await s.call('POST', '/api/reminder/event', 'otto', { startsAt: tonight });          // tonight only
     assert.equal((await s.call('GET', '/api/reminder', 'dora')).data.daily, true);
-    s.setClock(tonight - 3 * MIN + 1000);
+    s.setClock(tonight - 2 * MIN + 1000);
     await s.app.runDue();
     assert.deepEqual(s.pushes.map(p => p.body.user_id).sort(), ['dora', 'otto']);
     // Tomorrow: nobody opened the game, dora is still reminded.
     const tomorrow = tonight + 24 * 60 * MIN;
-    s.setClock(tomorrow - 3 * MIN + 1000);
+    s.setClock(tomorrow - 2 * MIN + 1000);
     await s.app.runDue();
     assert.deepEqual(s.pushes.slice(2).map(p => p.body.user_id), ['dora']);
     // A week without opening it: no more reminders.
     const later = tonight + 9 * 24 * 60 * MIN;
-    s.setClock(later - 3 * MIN + 1000);
+    s.setClock(later - 2 * MIN + 1000);
     await s.app.runDue();
     assert.equal(s.pushes.length, 3);
     // Stopping «every evening» stops them.
@@ -357,7 +373,7 @@ test('«every evening» registrants are reminded for every event, while they kee
     await s.call('GET', '/api/reminder', 'dora');
     await s.call('DELETE', '/api/reminder/event', 'dora', { startsAt: later + 24 * 60 * MIN, daily: false });
     assert.equal((await s.call('GET', '/api/reminder', 'dora')).data.daily, false);
-    s.setClock(later + 24 * 60 * MIN - 3 * MIN + 1000);
+    s.setClock(later + 24 * 60 * MIN - 2 * MIN + 1000);
     await s.app.runDue();
     assert.equal(s.pushes.length, 3);
   } finally { await s.close(); }

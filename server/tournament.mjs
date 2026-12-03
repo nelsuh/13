@@ -1,11 +1,13 @@
-import { tourCurrentStart, tourStartOn } from './schedule.mjs';
+import { TOUR_CHECKIN_MS, tourCurrentStart, tourStartOn } from './schedule.mjs';
 import { createTournamentTables } from './tournament-tables.mjs';
 
 // Leave previous events on the rules and storage keys they were played with.
 const DRAW_FROM = Date.UTC(2026, 11, 3);
 const DAY = 24 * 60 * 60 * 1000;
 const REGISTRATION_CUTOFF_MS = 10000;
-const CHECK_IN_MS = 6000;
+const CHECKIN_LATE_MS = 2000;
+const DRAW_DELAY_MS = 3000;
+const PREVIOUS_DRAW_DELAY_MS = 6000;
 const DAILY_MS = 7 * DAY;
 const API = '/api/tournament/v3';
 
@@ -38,10 +40,19 @@ export function createTournament(store) {
     return next.finally(() => { if (lock.get(userId) === next) lock.delete(userId); });
   }
 
-  async function getBracket(startsAt, now) {
-    const opensAt = startsAt + CHECK_IN_MS;
-    const frozen = now >= opensAt ? await store.finalizeTournament(startsAt) : null;
-    const bracket = await tables.bracket(startsAt, opensAt, frozen, now);
+  async function getBracket(startsAt, now, registrations) {
+    const opensAt = startsAt + DRAW_DELAY_MS;
+    let frozen = null;
+    if (now >= opensAt) {
+      frozen = await store.getTournamentDraw(startsAt);
+      if (!frozen) {
+        // Players can withdraw after checking in, until registration closes.
+        const entries = await (registrations ?? registeredPlayers(startsAt));
+        frozen = await store.finalizeTournament(startsAt, opensAt, [...entries.keys()]);
+      }
+    }
+    const openedAt = frozen ? (frozen.openedAt ?? startsAt + PREVIOUS_DRAW_DELAY_MS) : opensAt;
+    const bracket = await tables.bracket(startsAt, openedAt, frozen, now);
     if (!settled.has(startsAt) && (bracket.phase === 'complete' || bracket.phase === 'cancelled')) {
       if (bracket.championId) {
         const p = frozen.players.find(player => player.id === bracket.championId);
@@ -84,7 +95,7 @@ export function createTournament(store) {
   }
 
   async function attend(userId, startsAt, body, now) {
-    if (now < startsAt || now >= startsAt + CHECK_IN_MS) return [409, { error: 'attendance_closed' }];
+    if (now < startsAt - TOUR_CHECKIN_MS || now > startsAt + CHECKIN_LATE_MS) return [409, { error: 'attendance_closed' }];
     const [pref, event] = await Promise.all([store.getPref(userId), store.getEvent(userId, startsAt)]);
     const player = entryAt(userId, pref, event, startsAt);
     if (!player) return [403, { error: 'registration_required' }];
@@ -95,10 +106,8 @@ export function createTournament(store) {
     return accepted ? [200, { accepted }] : [409, { error: 'attendance_closed' }];
   }
 
-  async function view(userId, startsAt, now) {
-    const [bracket, prefs, events, me] = await Promise.all([
-      getBracket(startsAt, now), store.standingRegistrations(), store.eventRegistrations(startsAt), store.getPref(userId),
-    ]);
+  async function registeredPlayers(startsAt) {
+    const [prefs, events] = await Promise.all([store.standingRegistrations(), store.eventRegistrations(startsAt)]);
     const entries = new Map();
     for (const p of prefs) if (standingAt(p, startsAt)) entries.set(p._id, entryAt(p._id, p, null, startsAt));
     for (const e of events) {
@@ -107,6 +116,14 @@ export function createTournament(store) {
         n: entry.n || entries.get(e.userId)?.n || '', a: entry.a || entries.get(e.userId)?.a || null });
       else entries.delete(e.userId);
     }
+    return entries;
+  }
+
+  async function view(userId, startsAt, now) {
+    const registrations = registeredPlayers(startsAt);
+    const [bracket, entries, me] = await Promise.all([
+      getBracket(startsAt, now, registrations), registrations, store.getPref(userId),
+    ]);
     for (const p of bracket.players || []) entries.set(p.id, p);
     if (me?.daily && now - (me.dailySeen || 0) > 12 * 60 * 60 * 1000 && standingAt(me, startsAt)) {
       await store.setPref(userId, { dailySeen: now });
@@ -145,7 +162,7 @@ export function createTournament(store) {
       await tables.tick(now);
       const startsAt = tourCurrentStart(now);
       const pending = new Set(await store.unsettledTournaments());
-      if (usesTournamentServer(startsAt) && now >= startsAt + CHECK_IN_MS && !settled.has(startsAt)) pending.add(startsAt);
+      if (usesTournamentServer(startsAt) && now >= startsAt + DRAW_DELAY_MS && !settled.has(startsAt)) pending.add(startsAt);
       for (const start of pending) if (!settled.has(start)) await getBracket(start, now);
       for (const start of settled) if (start < now - 3 * DAY) settled.delete(start);
     } finally { ticking = false; }

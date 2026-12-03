@@ -11,7 +11,8 @@
 // is the clock, so the whole thing runs under a fake clock in tests.
 import { createMatch } from './match.mjs';
 
-export const TURN_MS = 90000;          // a connected player's turn
+export const TURN_MS = 90000;          // a connected player's turn in an invite room
+export const OPEN_TURN_MS = 30000;     // a connected player's turn at an open table
 export const AFK_TURN_MS = 20000;      // …after missing two turns in a row
 export const GONE_MS = 15000;          // disconnected this long = gone (seat settled)
 export const BOT_MS = 900;             // a bot "thinks"
@@ -23,7 +24,7 @@ const LOSE_AT_CHOICES = [20, 30, 50];
 
 export function createRooms({ send, clock = { now: () => Date.now(), setTimeout, clearTimeout }, log = console, onMatchOver = () => {}, timing = {} } = {}) {
   // Tests shorten these; production uses the exported values.
-  const T = Object.assign({ TURN_MS, AFK_TURN_MS, GONE_MS, BOT_MS, HAND_PAUSE_MS, OPEN_RESTART_MS }, timing);
+  const T = Object.assign({ TURN_MS, OPEN_TURN_MS, AFK_TURN_MS, GONE_MS, BOT_MS, HAND_PAUSE_MS, OPEN_RESTART_MS }, timing);
   const rooms = new Map();             // key → room
   const users = new Map();             // userId → { profile, connected, roomKey, goneTimer }
   let openSeq = 0;
@@ -75,7 +76,8 @@ export function createRooms({ send, clock = { now: () => Date.now(), setTimeout,
     const p = m.players[m.turn];
     if (p.isBot) { later(room, T.BOT_MS, () => { g.act(m.turn, g.botDecision(m.turn)); afterMove(room); }); return; }
     const u = user(p.id);
-    const ms = (room.missed.get(p.id) || 0) >= 2 ? T.AFK_TURN_MS : T.TURN_MS;
+    const turnMs = room.mode === 'open' ? T.OPEN_TURN_MS : T.TURN_MS;
+    const ms = (room.missed.get(p.id) || 0) >= 2 ? T.AFK_TURN_MS : turnMs;
     const seat = m.turn, moveNo = m.moveNo, handNo = m.handNo;
     later(room, ms, () => {
       if (m.turn !== seat || m.moveNo !== moveNo || m.handNo !== handNo || m.phase !== 'playing') return;

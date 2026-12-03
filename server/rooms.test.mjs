@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRooms, TURN_MS, AFK_TURN_MS, GONE_MS, HAND_PAUSE_MS, OPEN_RESTART_MS } from './rooms.mjs';
+import { createRooms, OPEN_TURN_MS, AFK_TURN_MS, GONE_MS, HAND_PAUSE_MS, OPEN_RESTART_MS } from './rooms.mjs';
 
 function fakeClock() {
   let now = 0, seq = 0;
@@ -87,7 +87,7 @@ test('open: bots move by themselves and a match runs to the champion, then resta
   assert.equal(w.rooms.roomOf('u1').match.m.handNo, 1);
 });
 
-test('the clock plays for an absent player, and gets short after two misses', () => {
+test('open: the turn clock expires at 30 seconds and gets shorter after two misses', () => {
   const w = world();
   w.join('u1'); w.rooms.joinOpen('u1');
   const room = w.rooms.roomOf('u1');
@@ -96,13 +96,16 @@ test('the clock plays for an absent player, and gets short after two misses', ()
   // run bots until it's u1's turn
   for (let i = 0; i < 50 && !(g.m.phase === 'playing' && g.m.turn === seat); i++) w.clock.advance(1000);
   assert.equal(g.m.turn, seat);
-  assert.ok(room.deadline - w.clock.now() <= TURN_MS && room.deadline - w.clock.now() > TURN_MS - 2000);
+  const remaining = room.deadline - w.clock.now();
+  assert.equal(w.last('u1').room.deadline, 30000);
   const mv = g.m.moveNo;
-  w.clock.advance(TURN_MS + 10);
+  w.clock.advance(remaining - 1);
+  assert.equal(g.m.moveNo, mv, 'the player still has the turn just before the deadline');
+  w.clock.advance(1);
   assert.ok(g.m.moveNo > mv || g.m.handNo > 1, 'the clock moved for them');
   w.clock.advance(1);
   for (let i = 0; i < 50 && !(g.m.phase === 'playing' && g.m.turn === seat); i++) w.clock.advance(1000);
-  w.clock.advance(TURN_MS + 10);
+  w.clock.advance(OPEN_TURN_MS + 10);
   for (let i = 0; i < 50 && !(g.m.phase === 'playing' && g.m.turn === seat); i++) w.clock.advance(1000);
   if (g.m.phase === 'playing' && g.m.turn === seat) assert.ok(room.deadline - w.clock.now() <= AFK_TURN_MS, 'two misses → the short clock');
 });
@@ -144,6 +147,7 @@ test('invite: waiting room, READY, only the host deals, and seats are the ready 
   assert.equal(w.rooms.startInvite('b').error, 'not_host');
   assert.ok(w.rooms.startInvite('a', { loseAt: 20 }).ok);
   const s = w.last('a');
+  assert.equal(s.room.deadline, 90000);
   assert.equal(s.game.players.length, 2);
   assert.equal(s.game.loseAt, 20);
   assert.equal(w.last('c').game.mySeat, -1, 'c was not ready: watches');

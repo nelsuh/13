@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { createMatch } from './match.mjs';
 
 const { mulberry32 } = createRequire(import.meta.url)('../rules.js');
-const TURN_MS = 60000;
+const TURN_MS = 30000;
 const JOIN_MS = 30000;
 const BREAK_MS = 20000;
 const HAND_MS = 7500;

@@ -4,6 +4,7 @@
 // To move the time, add an entry from a future UTC day in BOTH places.
 export const TOUR_UTC_HOUR = 13;                                      // 21:00 Ulaanbaatar…
 export const TOUR_SCHEDULE = [{ from: Date.UTC(2026, 10, 24), hour: 11 }];   // …19:00 from 2026-11-24
+export const TOUR_CHECKIN_MS = 2 * 60 * 1000;
 const DAY = 24 * 3600 * 1000;
 
 export function tourStartOn(ms) {

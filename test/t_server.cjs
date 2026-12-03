@@ -61,6 +61,7 @@ test("Онлайн on the 13 host sits you at a server table dealt 13 cards", as
   ok(await waitFor(w, () => a.snap().gameStarted && a.snap().counts[a.snap().mySeat] === 13), "dealt:\n" + JSON.stringify(a.snap()));
   const s = a.snap();
   eq(a.read("srvMode"), true, "playing on the server, not the relay");
+  eq(a.read("turnSeconds()"), 30, "the Онлайн HUD uses the open table's turn limit");
   eq(s.numPlayers, 4);
   eq(s.names[s.mySeat], "Alice");
   eq(s.order.filter(x => x === null).length, 3, "three bots");
@@ -126,6 +127,9 @@ test("no server reachable → Онлайн falls back to the relay", async () =>
   ok(await waitFor(w, () => c.read("srvFailed") === true, 8000), "gave up on the server");
   eq(c.read("srvMode"), false);
   eq(c.snap().online, true, "and went online over the relay instead");
+  ok(await waitFor(w, () => c.snap().dealActive), "the relay deals the match");
+  eq(c.read("turnSeconds()"), 30, "the relay uses the same Онлайн turn limit");
+  ok(c.snap().turnLeft > 0 && c.snap().turnLeft <= 30, "the relay starts a 30-second countdown");
 });
 
 test("a whole match: results between hands, the champion screen, then the table deals again", async () => {

@@ -102,7 +102,7 @@ test("register → stage 1 → final → one champion everybody agrees on", asyn
   cs.forEach(c => { if (!c.read("tourCtx") && status(c) === "playing") c.click("tourPrimary"); });
   await eventually(w, () => cs.every(c => c.snap().dealActive), 20000);
   ok(cs.every(c => c.snap().dealActive), "dealt as soon as every table is full");
-  ok(cs.every(c => c.read("turnSeconds()") === 60 && c.read("turnLeft") <= 60), "60 s a turn at a tournament table");
+  ok(cs.every(c => c.read("turnSeconds()") === 30 && c.read("turnLeft") <= 30), "30 s a turn at a tournament table");
   const r = await playOut(w, { done: () => cs.every(c => shown(c, "winnerOverlay")), consistency: false });
   ok(r.ok, "stage 1 finishes: " + (r.reason || ""));
   cs.forEach(c => c.click("playAgainBtn"));
@@ -520,7 +520,7 @@ test("a forged opening deal (stranger, or seats off the list) is refused", async
 // A fake 13 reminder server (13/server, same origin) + permission prompt on one client.
 function withReminder(c, opts = {}) {
   const calls = [], perms = [], muted = [];
-  let state = { configured: opts.configured !== false, decided: false, enabled: false, events: [], lead_ms: 180000 };
+  let state = { configured: opts.configured !== false, decided: false, enabled: false, events: [], lead_ms: 120000 };
   c.sandbox.Usion.config = { apiUrl: "https://api.test/", serviceId: "svc13", authToken: "tok-1" };
   c.sandbox.Usion.user = { getToken: () => "tok-live" };
   c.sandbox.Usion.permissions = {
@@ -545,7 +545,7 @@ const remindBtn = (c, label) => {
   return find(c.el("tourRemind"));
 };
 
-test("reminder: offered after registering, 3 min before the start, on only after the permission is granted", async () => {
+test("reminder: offered after registering, 2 min before the start, on only after the permission is granted", async () => {
   const w = new World({ strictRooms: true });
   const startAt = w.clock.now + 30 * MIN;
   const c = launch(w, "r1", "Alice", startAt);
@@ -556,8 +556,8 @@ test("reminder: offered after registering, 3 min before the start, on only after
   eq(remindText(c), "", "nothing offered before registering");
   c.click("tourPrimary");                                    // register
   await eventually(w, () => remindText(c).indexOf("сануулга авах уу") >= 0, 15000);
-  ok(remindText(c).indexOf("3 минутын өмнө") >= 0, "the offer says 3 minutes: " + remindText(c));
-  const hm = c.read("tourFmtClock(" + (startAt - 3 * MIN) + ")");
+  ok(remindText(c).indexOf("2 минутын өмнө") >= 0, "the offer says 2 minutes: " + remindText(c));
+  const hm = c.read("tourFmtClock(" + (startAt - 2 * MIN) + ")");
   ok(remindText(c).indexOf(hm) >= 0, "and names the clock time " + hm + ": " + remindText(c));
   ok(fake.state().events.includes(startAt), "the server was told about the registration");
   remindBtn(c, "Асаах").dispatch("click");
@@ -1042,7 +1042,7 @@ test("a player who drops mid-round: a bot plays their seat to the end of the rou
   });
   ok(r.ok, "the match moves on without her: " + (r.reason || "") + (r.dump ? "\n" + r.dump : ""));
   ok(sawAway > 0, "the bot played her turns (" + sawAway + " moves)");
-  eq(forced, 0, "no 60 s wait and forced pass on her turns");
+  eq(forced, 0, "no full turn wait and forced pass on her turns");
   ok(a.snap().outs[cSeat], "she is out");
   eq(foldedMidRound, false, "…from the next round, not in the middle of the one she dropped in");
   eq(w.errors().length, 0, "no script errors: " + w.errors().join("\n"));
@@ -1216,9 +1216,9 @@ test("server draw: 60 registrations, four present, and identical seats in the br
   const store = memoryStore(), w = new World({ strictRooms: true });
   const tournament = createTournament(store);
   const startAt = Date.UTC(2026, 11, 3, 11);
-  w.clock.now = startAt - 40000;
+  w.clock.now = startAt - 125000;
   const regKey = "t13.v1." + startAt + ".reg";
-  const registered = Array.from({ length: 60 }, (_, i) => ({ id: "p" + (i + 1), n: NAMES[i] || "Player " + (i + 1), t: startAt - 60000 }));
+  const registered = Array.from({ length: 60 }, (_, i) => ({ id: "p" + (i + 1), n: NAMES[i] || "Player " + (i + 1), t: startAt - 180000 }));
   w.server.sharedKV.set(regKey, { v: 1, list: registered });
   for (const p of registered) await store.setTournamentEnrollment(p.id, startAt, true, { n: p.n }, p.t);
   w.clock.setInterval(null, () => tournament.tick(w.clock.now), 1000);
@@ -1249,13 +1249,19 @@ test("server draw: 60 registrations, four present, and identical seats in the br
       ps: registered.slice(4, 8).map(p => ({ id: p.id, n: p.n, h: 1 })) }) : get(key);
   await w.advance(1000);
   [active[0], absent, viewer].forEach(c => c.click("menuTourBtn"));
-  await w.advance(6000);
+  await eventually(w, () => /18:58–19:00/.test(active[0].el("tourNote").textContent), 3500);
+  ok(active.every(c => c.read("tour.attended") === 0), "attendance is closed before 18:58");
   absent.freeze();
+  await eventually(w, () => active.every(c => c.read("tour.attended") === startAt), 10000);
+  ok(/Та ирсэнд тооцогдлоо/.test(active[0].el("tourNote").textContent), "the tournament confirms early attendance");
+  active[1].freeze();
   await w.advance(startAt - w.clock.now + 2000);
   eq(derived(viewer).phase, "allocating");
   ok(/Ширээнд хуваарилж байна/.test(viewer.el("tourStatus").textContent), "allocation is visible at 19:00");
   eq(derived(viewer).stages.length, 0, "no provisional rooms or tables");
   ok(active.every(c => !c.read("tourCtx")), "nobody enters before the draw is frozen");
+  await w.advance(3000);
+  active[1].thaw();
   await eventually(w, () => active.every(c => c.snap().dealActive) && derived(viewer).stages.length, 20000);
   const stage = derived(viewer).stages[0];
   const seats = stage.matches[0].playerIds.slice().sort().join(",");
@@ -1270,6 +1276,7 @@ test("server draw: 60 registrations, four present, and identical seats in the br
     eq(c.snap().order.slice().sort().join(","), seats, "the dealt roster matches the bracket");
   }
   ok(active.every(c => c.read("tourCtx.server")), "every player is playing the server table");
+  ok(active.every(c => c.read("turnSeconds()") === 30), "the tournament HUD uses the 30-second turn clock");
   viewer.el("tourBody").querySelector('button[data-profile-id="p1"]').click();
   eq(viewedProfiles.splice(0), ["p1"], "the bracket opens the assigned player's profile");
   const button = viewer.sandbox.document.querySelector(".tour-watch-btn");

@@ -39,6 +39,9 @@ test("seat_take sequenced just before the relay's own bot move does not split th
   let splitFor = 0;
   for (let i = 0; i < 60; i++) { await w.advance(1000); if (consistency(w)) splitFor = i + 4;
     if (i % 5 === 0) { const x = host.snap(), y = peer.snap(), z = late.snap(); console.log("    t+" + (i+4) + " host m=" + x.roundMoveNo + " c=" + x.counts + " | peer m=" + y.roundMoveNo + " c=" + y.counts + " | u3 m=" + z.roundMoveNo + " c=" + z.counts + " seat=" + z.mySeat); } }
+  // A normal 30-second timeout can send a move at the last sample. Give that
+  // move time to reach the peers before checking for a lasting disagreement.
+  await eventually(w, () => consistency(w) === null, 1000, 50);
   console.log("    host log: " + JSON.stringify(w.room.log.slice(-12).map(a => a.sequence + ":" + a.player_id + ":" + (a.action_data.kind||a.action_type) + (a.action_data.bot?"(bot s"+a.action_data.seat+")":"") + " ti=" + a.action_data.ti)));
   console.log("    split persisted until ~" + splitFor + "s after the race");
   eq(consistency(w), null, "table split after the seat_take / bot move race\n" + dump(w));

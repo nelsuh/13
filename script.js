@@ -29,13 +29,16 @@ const SUIT_RANK = [3, 1, 0, 2];
 const RANK_LABEL = { 11: "J", 12: "Q", 13: "K", 14: "A", 15: "2" };
 const PLAYER_COLORS = ["#2ed573", "#ff4757", "#1e90ff", "#ffa502"];
 const HAND_OVER_SECONDS = 5;
-const TURN_SECONDS = 90;   // each player gets 1:30 to act; on expiry they auto-pass (auto-lead if leading)
-const TOUR_TURN_SECONDS = 60;   // …1:00 at a tournament table (2026-11-23), so a whole stage keeps moving
-// Every client at a table agrees on it: all of them are at the same tournament
-// table (tourCtx) or none is. A spectator of a tournament table shows the same.
-// (tourWatching is a `let` further down: read before the script got there → plain games.)
+const TURN_SECONDS = 90;   // solo and private invite games
+const OPEN_TURN_SECONDS = 30;
+const TOUR_TURN_SECONDS = 30;
 function turnSeconds() {
-  try { return tourCtx || tourWatching ? TOUR_TURN_SECONDS : TURN_SECONDS; } catch (_) { return TURN_SECONDS; }
+  // The mode state lives further down; before it's initialized use the default.
+  try {
+    if (tourCtx || tourWatching) return TOUR_TURN_SECONDS;
+    if (openTable) return OPEN_TURN_SECONDS;
+  } catch (_) {}
+  return TURN_SECONDS;
 }
 
 // ── The two online modes ─────────────────────────────────
@@ -205,7 +208,6 @@ const STR = {
     tourStRegistered: "Бүртгүүлсэн",
     tourStWaiting: "Ширээ бэлэн",
     tourAllocating: "Ширээнд хуваарилж байна…",
-    tourKeepOpen: hm => "Та бүртгэгдсэн. Ирцээ баталгаажуулахын тулд " + hm + "-д 13 тоглоомоо нээлттэй байлгаарай.",
     tourAttendanceCount: (here, registered) => here + " ирсэн · " + registered + " бүртгүүлсэн",
     tourStPlaying: "Тоглож байна",
     tourStQualified: "Шалгарсан",
@@ -217,6 +219,7 @@ const STR = {
     tourNoteCheckin: hm => "Та ирсэнд тооцогдлоо. " + hm + "-д ширээ хуваарилагдана — апп-аа бүү хаагаарай.",
     tourNoteCheckinPending: "Ирснээ бүртгүүлж байна…",
     tourNoteMissed: "Ширээ хуваарилах үед та апп-д ороогүй байсан тул энэ удаа оролцсонгүй.",
+    tourNoteAttendanceMissed: "Ирц баталгаажаагүй тул энэ удаа ширээнд хуваарилагдсангүй.",
     tourNoteAbsent: "Эхлэх үед 2-оос цөөн тоглогч ирсэн тул тэмцээн цуцлагдлаа.",
     tourCheckedIn: "ИРСЭН",
     tourNoteReg: (close, start) => "Бүртгэл " + close + "-д хаагдана. " + start + "-д ширээ хуваарилагдаж, тэмцээн эхэлнэ.",
@@ -257,9 +260,9 @@ const STR = {
     tourRulesList: [
       (hm, close) => "Өдөр бүр " + hm + "-д эхэлнэ. Бүртгэл " + close + " хүртэл нээлттэй, ширээ " + hm + "-д хуваарилагдана.",
       (_, __, serverDraw) => serverDraw
-        ? "Эхлэх үед 13 тоглоомоо нээлттэй байлгаарай. Зөвхөн тухайн үед ирцээ баталгаажуулсан бүртгэлтэй тоглогчдыг 2–4 хүнтэй ширээнд хуваарилна."
+        ? "Эхлэхээс 2 минутын өмнөөс тоглоомоо нээлттэй байлгаарай. Ирцээ баталгаажуулсан бүртгэлтэй тоглогчдыг 2–4 хүнтэй ширээнд хуваарилна."
         : "Эхлэхээс 5 минутын өмнөөс апп-даа орж ирсэн бүртгэлтэй хүмүүсийг л санамсаргүйгээр 2–4 хүнтэй ширээнд аль болох тэнцүү хуваарилна. Ирээгүй хүн ширээнд суухгүй.",
-      "Ширээ бүр 20 оноо хүртэл тоглож, ганц ялагч нь дараагийн шатанд гарна. Нэг нүүдэлд 60 секунд.",
+      "Ширээ бүр 20 оноо хүртэл тоглож, ганц ялагч нь дараагийн шатанд гарна. Нэг нүүдэлд 30 секунд.",
       "Бүх ширээ дуусахаас өмнө дараагийн шат эхлэхгүй; шат хооронд 20 секунд. Ганц ширээ үлдвэл тэр нь финал.",
       "Эхлэх цагаас 30 секундийн дотор ширээндээ ороогүй хүн хасагдана. Бот нөхөхгүй.",
       "Тоглолтын дундуур холболт тасарвал тухайн тойргийг бот дуусгана. Тойрог дуусахад буцаж ирээгүй бол хасагдана. Бот хожсон ширээнээс хэн ч шалгарахгүй.",
@@ -304,7 +307,7 @@ const STR = {
     tourRemindLater: "Дараа",
     tourRemindTurnOff: "Унтраах",
     tourRemindTurnOn: "Асаах",
-    tourRemindReason: "Тэмцээн эхлэхээс 3 минутын өмнө сануулга илгээхийн тулд",
+    tourRemindReason: "Тэмцээнд ирцээ баталгаажуулах цаг болсныг сануулахын тулд",
     tourRemindDenied: "Мэдэгдлийн зөвшөөрөл өгөөгүй тул сануулга асаасангүй.",
     tourRemindOnToast: "Сануулга асаалаа!",
     tourRemindFail: "Сануулгыг тохируулж чадсангүй.",
@@ -439,7 +442,6 @@ const STR = {
     tourStRegistered: "Registered",
     tourStWaiting: "Table ready",
     tourAllocating: "Assigning tables…",
-    tourKeepOpen: hm => "You're registered. Keep 13 open at " + hm + " to be seated.",
     tourAttendanceCount: (here, registered) => here + " present · " + registered + " registered",
     tourStPlaying: "Playing",
     tourStQualified: "Qualified",
@@ -451,6 +453,7 @@ const STR = {
     tourNoteCheckin: hm => "You're marked as here. Tables are drawn at " + hm + " — keep the app open.",
     tourNoteCheckinPending: "Marking you as here…",
     tourNoteMissed: "You weren't in the app when the tables were drawn, so you're not playing this time.",
+    tourNoteAttendanceMissed: "Your attendance wasn't confirmed, so you weren't assigned a table this time.",
     tourNoteAbsent: "Fewer than 2 players were here at the start, so the tournament was cancelled.",
     tourCheckedIn: "HERE",
     tourNoteReg: (close, start) => "Registration closes at " + close + ". Tables are drawn and play starts at " + start + ".",
@@ -490,9 +493,9 @@ const STR = {
     tourRulesList: [
       (hm, close) => "Starts every day at " + hm + ". Registration is open until " + close + "; tables are drawn at " + hm + ".",
       (_, __, serverDraw) => serverDraw
-        ? "Keep 13 open at the start. Registered players whose attendance is confirmed then are assigned to tables of 2–4."
+        ? "Open the game in the 2 minutes before the start. Registered players with confirmed attendance are assigned to tables of 2–4."
         : "Registered players who are in the app in the 5 minutes before the start are seated at random at tables of 2–4, as evenly as possible. Nobody who isn't here gets a seat.",
-      "Each table plays to 20 points; its single winner moves on. 60 seconds a turn.",
+      "Each table plays to 20 points; its single winner moves on. 30 seconds a turn.",
       "The next stage waits for every table; 20 s break between stages. One table left is the final.",
       "Not at your table within 30 seconds of the start = out. No bots fill in.",
       "Lose your connection mid-match and a bot finishes that round for you; not back when it ends = out. Nobody goes through from a table the bot wins.",
@@ -536,7 +539,7 @@ const STR = {
     tourRemindLater: "Later",
     tourRemindTurnOff: "Turn off",
     tourRemindTurnOn: "Turn on",
-    tourRemindReason: "To remind you 3 minutes before the tournament starts",
+    tourRemindReason: "To remind you when tournament check-in opens",
     tourRemindDenied: "Notifications weren't allowed, so the reminder is off.",
     tourRemindOnToast: "Reminder on!",
     tourRemindFail: "Couldn't change the reminder.",
@@ -5412,8 +5415,7 @@ function tourShuffle(ids, seed) {
 // Until then every registration got a seat, and most evenings a good part of
 // the list never opened the app: whoever did come sat at a table of absentees
 // and went through on a walkover, stage after stage. Now a registered player
-// must be IN THE APP during the TOUR_CHECKIN_MS before the draw (the server's
-// reminder push goes out 3 minutes before, inside that window): their phone
+// had to be in the app during the legacy check-in window: their phone
 // adds them to one more shared record,
 //   t13.v1.<startsAt>.c  {v, list:[{id, t}]}
 // and the draw seats registered ∩ checked-in. A registration made inside the
@@ -5422,9 +5424,11 @@ function tourShuffle(ids, seed) {
 // stamped on the server-corrected clock, and one stamped outside the window
 // counts for nobody — so every phone draws the same tables.
 const TOUR_CHECKIN_FROM = Date.UTC(2026, 11, 2);   // events from 2026-12-02 19:00 UB on (12-01 was drawn by the old build: its deploy crashed)
-const TOUR_CHECKIN_MS = 5 * 60 * 1000;
+const TOUR_CHECKIN_MS = 5 * 60 * 1000; // legacy shared-storage check-in
 const TOUR_SERVER_DRAW_FROM = Date.UTC(2026, 11, 3);
-const TOUR_ATTENDANCE_MS = 6000; // matches server/tournament.mjs
+const TOUR_SERVER_CHECKIN_MS = 2 * 60 * 1000;
+const TOUR_SERVER_CHECKIN_LATE_MS = 1500; // leave room for the request to reach the server
+const TOUR_SERVER_DRAW_DELAY_MS = 3000; // matches server/tournament.mjs
 function tourUsesServerDraw(startsAt) { return startsAt >= TOUR_SERVER_DRAW_FROM && startsAt === tourStartOn(startsAt); }
 // Keep clients still running the previous build out of the new games' state.
 function tourGamePrefix(startsAt) { return (tourUsesServerDraw(startsAt) ? "t13.v2." : TOUR_PREFIX) + startsAt; }
@@ -5545,7 +5549,7 @@ function tourMyStatus(tt, id) {
 const tour = { startsAt: 0, roster: [], checkins: [], reg: [], daily: [], results: {}, live: {}, loaded: false, busy: false, pollTimer: null, tickTimer: null,
                rosterFinal: false, stageFinal: {}, pollN: 0, dailyFixAt: 0, checkinBusy: false, checkinOpened: 0,
                draw: null, loadPromise: null, rosterReadAt: 0, attendanceAt: 0, attendanceBusy: false, attended: 0,
-               drawPrepared: 0, attendanceRejected: 0, legacyChecked: 0, legacyBusy: false, legacyPeople: [],
+               legacyChecked: 0, legacyBusy: false, legacyPeople: [],
                reported: {} };   // results we still owe the board: key#table → {stage, table, w}
 function tourShared() {
   const s = window.Usion && Usion.cloud && Usion.cloud.shared;
@@ -5843,32 +5847,31 @@ async function tourChangeRegistration(kind) {
   const p = tourMe(), at = tour.startsAt;
   const res = await tourServerRequest("/registration", "POST", { startsAt: at, kind, n: p.n, a: p.a });
   if (res.ok) {
+    await tour.loadPromise;
     await tourLoad();
+    tourServerTick();
     tourRemindLoad(true);
     if (kind === "daily" && tourNow() >= at - TOUR_REG_GUARD_MS) toast(t("tourDailyFromTomorrow"));
   } else toast(t("tourRegFail"));
   tour.busy = false; tourRender();
 }
 function tourSendAttendance(at) {
-  if (tour.attended === at || tour.attendanceRejected === at || tour.attendanceBusy) return;
+  const now = tourNow();
+  if (now < at - TOUR_SERVER_CHECKIN_MS || now > at + TOUR_SERVER_CHECKIN_LATE_MS || document.visibilityState === "hidden") return;
+  if (tour.attended === at || tour.attendanceBusy || tour.startsAt !== at || !tour.roster.some(p => p.id === myId)) return;
   tour.attendanceBusy = true;
   const player = tourMe();
   tourServerRequest("", "POST", { startsAt: at, n: player.n, a: player.a }).then(res => {
-    if (res.ok && res.data.accepted) tour.attended = at;
-    else if (res.data.error === "registration_required") tour.attendanceRejected = at;
+    if (res.ok && res.data.accepted) { tour.attended = at; tourRender(); }
   }).finally(() => { tour.attendanceBusy = false; });
 }
 function tourServerTick() {
   if (!myId || document.visibilityState === "hidden" || typeof window.fetch !== "function") return;
   const now = tourNow(), at = tourCurrentStart(now);
-  if (!tourUsesServerDraw(at) || now < at - 30000 || now > at + 20000) return;
-  if (now < at && tour.drawPrepared !== at && tourAuthToken()) {
-    tour.drawPrepared = at;
-    tourServerRequest("?startsAt=" + at); // authenticate before the short attendance window
-  }
+  if (!tourUsesServerDraw(at) || now < at - TOUR_SERVER_CHECKIN_MS || now > at + 20000) return;
   const ov = document.getElementById("tourOverlay");
   const visible = ov && ov.classList.contains("show");
-  if (now >= at && now < at + TOUR_ATTENDANCE_MS) tourSendAttendance(at);
+  tourSendAttendance(at);
   if (now >= at && tour.startsAt === at && (tour.attended === at || tour.roster.some(p => p.id === myId)) && tour.checkinOpened !== at) {
     tour.checkinOpened = at;
     if (!visible) { openTournament(); return; }
@@ -5876,11 +5879,10 @@ function tourServerTick() {
   if (now - tour.attendanceAt < 1000) return;
   const rosterNeeded = tour.startsAt !== at || tour.rosterReadAt < at - TOUR_REG_GUARD_MS &&
     (now >= at - TOUR_REG_GUARD_MS || now - tour.rosterReadAt >= TOUR_POLL_MS);
-  if (rosterNeeded || (visible && now >= at + TOUR_ATTENDANCE_MS && (!tour.draw || tour.draw.phase === "allocating"))) {
+  if (rosterNeeded || (visible && now >= at + TOUR_SERVER_DRAW_DELAY_MS && (!tour.draw || tour.draw.phase === "allocating"))) {
     tour.attendanceAt = now;
     tourLoad().then(() => {
-      if (tour.startsAt === at && tourNow() >= at && tourNow() < at + TOUR_ATTENDANCE_MS &&
-          document.visibilityState !== "hidden") tourSendAttendance(at);
+      tourSendAttendance(at);
       tourRender();
     });
   }
@@ -6186,10 +6188,10 @@ function tourRender() {
       note = regOpen ? t("tourNoteReg", tourFmtClockS(tourRegClosesAt(tt)), tourFmtClock(tt.startsAt)) : t("tourNoteClosed", tourWhen(tourNextStart(tt.startsAt), now));
       if (!daily) dly = "daily";
     } else {
-      const chkFrom = tt.closesAt - TOUR_CHECKIN_MS;
-      if (tourUsesServerDraw(tt.startsAt)) note = t("tourKeepOpen", tourFmtClock(tt.startsAt));
-      else if (!tt.here) note = daily ? t("tourNoteRegDaily", tourFmtClock(tt.closesAt)) : t("tourNoteRegDone", tourFmtClock(tt.closesAt));
-      else if (tt.here.indexOf(myId) >= 0) note = t("tourNoteCheckin", tourFmtClock(tt.closesAt));
+      const server = tourUsesServerDraw(tt.startsAt);
+      const chkFrom = tt.closesAt - (server ? TOUR_SERVER_CHECKIN_MS : TOUR_CHECKIN_MS);
+      if (server ? tour.attended === tt.startsAt : tt.here?.includes(myId)) note = t("tourNoteCheckin", tourFmtClock(tt.closesAt));
+      else if (!server && !tt.here) note = daily ? t("tourNoteRegDaily", tourFmtClock(tt.closesAt)) : t("tourNoteRegDone", tourFmtClock(tt.closesAt));
       else if (now >= chkFrom) note = t("tourNoteCheckinPending");
       else note = t("tourNoteRegDoneCheckin", tourFmtClock(chkFrom), tourFmtClock(tt.closesAt));
       if (!daily) dly = "make";
@@ -6198,7 +6200,7 @@ function tourRender() {
   } else if (tt.phase === "allocating") {
     // The status pill describes the active allocation. No room exists yet.
   } else if (st === "missed") {
-    note = t("tourNoteMissed"); act = "menu";
+    note = t(tourUsesServerDraw(tt.startsAt) ? "tourNoteAttendanceMissed" : "tourNoteMissed"); act = "menu";
   } else if (tt.phase === "cancelled") {
     note = tt.reason === "few" ? t("tourNoteFew") : tt.reason === "absent" ? t("tourNoteAbsent") : t("tourNoteEmpty"); act = "menu";
   } else if (st === "guest") { note = tt.phase === "complete" ? "" : t("tourNoteLive", tourWhen(tourNextStart(tt.startsAt), now)); act = "menu"; }
@@ -6272,7 +6274,9 @@ function tourRender() {
       row.appendChild(tourEl("span", "tour-name", shortName(p.n)));
       const wins = tourWinsOf(p.id);
       if (wins) row.appendChild(tourEl("span", "tour-trophies", "🏆 " + wins));
-      if (tt.here && tt.here.indexOf(p.id) >= 0) row.appendChild(tourEl("span", "tour-tag here", t("tourCheckedIn")));
+      if (tt.here?.includes(p.id) || (tt.phase === "registration" && p.id === myId && tour.attended === tt.startsAt)) {
+        row.appendChild(tourEl("span", "tour-tag here", t("tourCheckedIn")));
+      }
       if (p.id === myId) row.appendChild(tourEl("span", "tour-tag", t("you")));
       body.appendChild(row);
     });
@@ -7650,10 +7654,10 @@ function tourRenderShareButtons() {
   on("menuChampStrip", openTournament);
 })();
 
-// ── Tournament reminder (3 minutes before the start) ────────────────────
+// ── Tournament reminder ────────────────────────────────────────────────
 // Usion.notify only reaches the current user while the app is running, so the
 // push comes from 13's own server (13/server, on the Usion game host): a player who allowed
-// notifications and registered for an event gets it lead_ms (3 min) before the
+// notifications and registered for an event gets it lead_ms (2 min by default) before the
 // start, app closed or not. Same origin as the game, Usion iframe token as auth:
 //   GET|PUT /api/reminder            on/off, decided, upcoming registered events
 //   POST|DELETE /api/reminder/event  {startsAt}  registered / withdrew
@@ -7758,7 +7762,7 @@ async function tourRemindSet(on) {
 }
 function tourRemindMinutes() {
   const ms = tourRemind.state && tourRemind.state.lead_ms;
-  return Math.max(1, Math.round((Number.isFinite(ms) ? ms : 180000) / 60000));
+  return Math.max(1, Math.round((Number.isFinite(ms) ? ms : TOUR_SERVER_CHECKIN_MS) / 60000));
 }
 function tourRemindClock() {
   return tourFmtClock((tour.startsAt || tourCurrentStart(tourNow())) - tourRemindMinutes() * 60000);

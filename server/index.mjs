@@ -2,7 +2,7 @@
 //
 // Usion.notify only reaches a player while the app is open, so the reminder has to
 // come from a server: players registered for an event get a push REMIND_LEAD_MS
-// (3 min) before it starts, app closed or not, unless they turned it off. It is
+// (2 min by default) before it starts, app closed or not, unless they turned it off. It is
 // the call to come in: only players in the app before the start get a table.
 //
 // «Every evening» registrants are reminded for every event (store.dailyUsers).
@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { createIdentity, createNotifier } from './usion.mjs';
 import { memoryStore, mongoStore } from './store.mjs';
 import { attachSockets } from './sockets.mjs';
-import { tourCurrentStart } from './schedule.mjs';
+import { TOUR_CHECKIN_MS, tourCurrentStart } from './schedule.mjs';
 import { createTournament, usesTournamentServer } from './tournament.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -36,7 +36,7 @@ const STATIC = {
 };
 const DAY = 24 * 60 * 60 * 1000;
 
-export function createApp({ store, identity, notifier, leadMs = 180000, now = () => Date.now(), log = console } = {}) {
+export function createApp({ store, identity, notifier, leadMs = TOUR_CHECKIN_MS, now = () => Date.now(), log = console } = {}) {
   const files = new Map();
   const tournament = createTournament(store);
   async function serveStatic(req, res, pathname) {
@@ -180,7 +180,7 @@ async function main() {
   const store = env.MONGODB_URI ? await mongoStore(env.MONGODB_URI, env.MONGODB_DB || 't13') : memoryStore();
   const identity = createIdentity({ serviceId, apiUrl, devMode: env.NODE_ENV !== 'production' });
   const notifier = createNotifier({ serviceId, secret, apiUrl });
-  const app = createApp({ store, identity, notifier, leadMs: Number(env.REMIND_LEAD_MS) || 180000 });
+  const app = createApp({ store, identity, notifier, leadMs: Number(env.REMIND_LEAD_MS) || TOUR_CHECKIN_MS });
   const port = Number(env.PORT) || 3000;
   const http = createServer(app.handle);
   // Live tables: the server deals, keeps every hand and runs the clock (sockets.mjs).

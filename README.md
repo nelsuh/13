@@ -31,8 +31,7 @@ mock хийдэг тул хоёр бодит утсаар аудио сонсо�
 ## Two rooms, one game
 
 How the game was **launched** decides how its room behaves. Both modes run the
-same engine, the same relay and the same recovery machinery — they differ only in
-who is allowed to sit down.
+same game engine, with different seating and turn timers.
 
 | | **Chat invite** (`mode: 'multiplayer'`) | **No invite — "just play"** (`mode: 'single'`) |
 |---|---|---|
@@ -43,6 +42,7 @@ who is allowed to sit down.
 | Somebody arrives | too late — they watch this match out | they **take over the bot with the fewest penalty points**, inheriting its score, its standing and the cards it is holding *right now*, mid-round |
 | Somebody leaves | 20 s grace, then their seat **folds** out of the match | 20 s grace, then a **bot takes the seat and its score**, and play continues |
 | Match length | the host picks 15 / 20 / 30 | fixed at 20 |
+| Turn timer | 90 seconds | 30 seconds |
 | When it ends | the winner screen, PLAY AGAIN | the table **restarts itself** a few seconds later |
 
 Sharing mid-game *is* inviting, so a Share promotion (`onRoomAssigned`) moves an
@@ -191,11 +191,12 @@ nearly over anyway; a room two people can close is worse.
 Цэсний **Тэмцээн** товчоор орно. Муушигийн өдөр тутмын тэмцээнтэй ижил дүрэмтэй:
 
 - Өдөр бүр Улаанбаатарын **19:00**-д эхэлнэ (2026-11-23 хүртэл 21:00). Бүртгэл
-  **18:59:50** хүртэл нээлттэй. Сервер 19:00-оос эхний 6 секундэд
-  тоглоомоо нээлттэй байлгасан бүртгэлтэй хүмүүсийн ирцийг баталгаажуулна.
+  **18:59:50** хүртэл нээлттэй. **18:58–19:00** хооронд тоглоомоо нээхэд
+  Даалуугийн адилаар бүртгэлтэй тоглогчийн ирц автоматаар баталгаажна.
+  Сервер 19:00:02 хүртэл ирц хүлээж, 19:00:03-д ширээ хуваарилна.
 - Ирцээ баталгаажуулсан хүмүүсийг сервер **2–4 хүнтэй** ширээнд аль болох
   тэнцүү хуваарилна (5 → 3+2, 7 → 4+3, 9 → 3+3+3). Ширээ бүр **20 оноо** хүртэл
-  тоглоно. Нэг нүүдэлд **60 секунд**. Тоглогчийн холболт тасарвал сервер
+  тоглоно. Нэг нүүдэлд **30 секунд**. Тоглогчийн холболт тасарвал сервер
   тойрог дуустал түр орлоно. Тэр хүртэл буцаж ирээгүй бол хасагдана.
 - Ширээ бүрээс нэг ялагч гарна. Бүх ширээ дуусахаас өмнө дараагийн шат эхлэхгүй;
   шат хооронд **20 секунд** (2026-11-23 хүртэл 30). Ганц ширээ үлдвэл тэр нь финал, ялагч нь аварга.
@@ -346,7 +347,7 @@ can never hang.
   "from tomorrow at 19:00 (now 21:00)" before, "from today at 19:00 (was 21:00)"
   on the first day. The rules line and the "next tournament" notes read the time
   from the schedule instead of a hard-coded 21:00. The server's reminder goes
-  3 minutes before whatever `startsAt` the client registered, so it moves along.
+  at the configured lead time before whatever `startsAt` the client registered, so it moves along.
 - **Phone clocks (2026-11-23).** Every absolute time in the event (the draw, the
   deal at 21:00, the grace, the next stage = last result's `at` + break) was read
   off each phone's own `Date.now()`. A phone whose clock was set by hand could be
@@ -408,12 +409,12 @@ modified client could forge a registration or a result — same trust model as t
 rest of 13; real stakes would need a server. The bucket's 200-key cap is why
 events older than three days are pruned.
 
-**Reminder 3 minutes before the start (18:57).** `Usion.notify` reaches only the
+**Reminder when check-in opens (18:58 by default).** `Usion.notify` reaches only the
 current user and only while the app runs, so the push comes from 13's own small
 server ([server/](server/index.mjs), on the Amazon game host):
 
 - *Each player:* after registering, the tournament screen offers «Тэмцээн
-  эхлэхээс 3 минутын өмнө (18:57) сануулга авах уу? Асаах / Дараа». «Асаах» asks
+  эхлэхээс 2 минутын өмнө (18:58) сануулга авах уу? Асаах / Дараа». «Асаах» asks
   Usion's notification permission on that tap, unmutes the app, and only then
   saves `PUT /api/reminder {enabled:true}`; «Дараа» saves `enabled:false`. A
   one-line switch stays afterwards; it says so when the permission was revoked.
@@ -422,7 +423,7 @@ server ([server/](server/index.mjs), on the Amazon game host):
   re-sends it if the server doesn't have it (registered on another phone).
 - *The server* checks every 15 s and pushes once, signed with the service secret
   (`POST {USION_API_URL}/services/{id}/notify`, `X-Usion-Signature`), to every
-  player who both allowed it and registered — «Тэмцээн 3 минутын дараа эхэлнэ! 🏆»,
+  registered player who hasn't turned it off — «Тэмцээн 2 минутын дараа эхэлнэ! 🏆»,
   tapping it opens `/tournament`. Each send is claimed in MongoDB first, so a
   restart never sends twice; a failed push retries each minute until the start.
 - Every `/api` call carries the iframe token; the player id comes from Usion's
@@ -439,7 +440,7 @@ the service id, notify secret and `MONGODB_URI` are all set.
 
 Local: `npm install && npm start` (port 3000, or `PORT`). Without
 `USION_SERVICE_ID` the API accepts `Bearer dev:<id>` for testing. Tests:
-`npm test` (server + all game suites). `REMIND_LEAD_MS` changes the 3 minutes.
+`npm test` (server + all game suites). `REMIND_LEAD_MS` overrides the default lead time.
 
 ### Amazon game host (`usion-game deploy`)
 

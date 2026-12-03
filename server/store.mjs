@@ -76,11 +76,19 @@ export function memoryStore() {
       event.attendance.set(player.id, player);
       return true;
     },
-    async finalizeTournament(startsAt) {
+    async getTournamentDraw(startsAt) {
+      const event = tournaments.get(startsAt);
+      return event?.draw ? { players: event.draw, seed: event.drawSeed, openedAt: event.openedAt } : null;
+    },
+    async finalizeTournament(startsAt, openedAt, registeredIds) {
       const event = tournament(startsAt);
-      event.draw ??= [...event.attendance.values()];
-      event.drawSeed ??= randomBytes(16).toString('hex');
-      return { players: event.draw, seed: event.drawSeed };
+      if (!event.draw) {
+        const registered = new Set(registeredIds);
+        event.draw = [...event.attendance.values()].filter(player => registered.has(player.id));
+        event.drawSeed = randomBytes(16).toString('hex');
+        event.openedAt = openedAt;
+      }
+      return this.getTournamentDraw(startsAt);
     },
     async unsettledTournaments() {
       return [...tournaments].filter(([, event]) => event.draw && !event.finished).map(([startsAt]) => startsAt);
@@ -128,16 +136,17 @@ export async function mongoStore(uri, dbName = 't13') {
   const tournaments = db.collection('tournament_authority_draws');
   const tables = db.collection('tournament_tables');
   const champions = db.collection('tournament_champions');
+  const drawProjection = { draw: 1, drawSeed: 1, openedAt: 1 };
   // Both writes target one document, so accepting attendance and freezing the
   // draw serialize even when two server instances handle the requests.
   async function updateTournament(startsAt, update) {
     try {
       return await tournaments.findOneAndUpdate({ _id: startsAt, draw: { $exists: false } }, update,
-        { upsert: true, returnDocument: 'after', projection: { draw: 1, drawSeed: 1 } });
+        { upsert: true, returnDocument: 'after', projection: drawProjection });
     } catch (err) {
       if (!(err instanceof MongoServerError) || err.code !== 11000) throw err;
       return tournaments.findOneAndUpdate({ _id: startsAt, draw: { $exists: false } }, update,
-        { returnDocument: 'after', projection: { draw: 1, drawSeed: 1 } });
+        { returnDocument: 'after', projection: drawProjection });
     }
   }
   await events.createIndex({ status: 1, startsAt: 1 });
@@ -214,17 +223,21 @@ export async function mongoStore(uri, dbName = 't13') {
       const field = createHash('sha256').update(player.id).digest('hex');
       return !!(await updateTournament(startsAt, { $set: { ['attendance.' + field]: player } }));
     },
-    async finalizeTournament(startsAt) {
-      const projection = { draw: 1, drawSeed: 1 };
-      const frozen = await tournaments.findOne({ _id: startsAt }, { projection });
-      if (frozen?.draw) return { players: frozen.draw, seed: frozen.drawSeed };
+    async getTournamentDraw(startsAt) {
+      const doc = await tournaments.findOne({ _id: startsAt, draw: { $exists: true } }, { projection: drawProjection });
+      return doc ? { players: doc.draw, seed: doc.drawSeed, openedAt: doc.openedAt } : null;
+    },
+    async finalizeTournament(startsAt, openedAt, registeredIds) {
       const updated = await updateTournament(startsAt, [
-        { $set: { draw: { $map: { input: { $objectToArray: { $ifNull: ['$attendance', {}] } }, in: '$$this.v' } },
-          drawSeed: randomBytes(16).toString('hex') } },
+        { $set: { draw: { $map: {
+          input: { $filter: { input: { $objectToArray: { $ifNull: ['$attendance', {}] } },
+            cond: { $in: ['$$this.v.id', { $literal: registeredIds }] } } },
+          in: '$$this.v',
+        } }, drawSeed: randomBytes(16).toString('hex'), openedAt } },
         { $unset: 'attendance' },
       ]);
-      const doc = updated ?? await tournaments.findOne({ _id: startsAt }, { projection });
-      return { players: doc.draw, seed: doc.drawSeed };
+      return updated ? { players: updated.draw, seed: updated.drawSeed, openedAt: updated.openedAt }
+        : this.getTournamentDraw(startsAt);
     },
     async unsettledTournaments() {
       const list = await tournaments.find({ draw: { $exists: true }, finished: { $ne: true } }, { projection: { _id: 1 } }).toArray();
