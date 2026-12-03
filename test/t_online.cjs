@@ -284,6 +284,13 @@ test("the chat button is hidden on the overlays and shown at the table", async (
 test("profile pictures render in the lobby and at every table seat", async () => {
   const avatars = ["https://cdn.example/alice.jpg", "https://cdn.example/bob.jpg"];
   const w = await onlineWorld(2, { avatars });
+  const [alice, bob] = w.clients;
+  const opened = [];
+  alice.sandbox.Usion.user = { openProfile: id => opened.push(id) };
+  alice.run("renderLobby()");
+  const lobbyProfile = alice.el("lobbyList").querySelector("button.profile-link");
+  eq(lobbyProfile.getAttribute("data-profile-id"), bob.id, "only the other player's lobby row is a button");
+  lobbyProfile.click();
   for (const c of w.clients) {
     const lobbyImages = c.el("lobbyList").querySelectorAll("img");
     eq(lobbyImages.length, 2, c.id + " should see both lobby profile pictures");
@@ -292,6 +299,10 @@ test("profile pictures render in the lobby and at every table seat", async () =>
   }
 
   await startMatch(w);
+  alice.el("opponents").querySelector("button.profile-link").click();
+  eq(opened, [bob.id, bob.id], "the lobby and table open the same player's Usion profile");
+  eq(alice.el("meProfile").disabled, true, "my own table profile is passive");
+  eq(bob.el("opponents").querySelector("button.profile-link"), null, "older hosts have passive profiles");
   for (let i = 0; i < w.clients.length; i++) {
     const c = w.clients[i];
     eq(JSON.stringify(c.snap().avatars), JSON.stringify(avatars), c.id + " should keep every seated avatar");

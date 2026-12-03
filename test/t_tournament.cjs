@@ -1240,6 +1240,8 @@ test("server draw: 60 registrations, four present, and identical seats in the br
   legacy.get = key => key === regKey ? new Promise(() => {}) : legacyGet(key);
   const absent = open("p5", NAMES[4]);
   const viewer = open("viewer", "Viewer");
+  const viewedProfiles = [];
+  viewer.sandbox.Usion.user.openProfile = id => viewedProfiles.push(id);
   const shared = viewer.sandbox.Usion.cloud.shared, get = shared.get;
   const watchKey = "t13.v2." + startAt + ".w1.1";
   shared.get = key => key === regKey ? Promise.resolve({ v: 1, list: registered.slice(2) }) :
@@ -1268,10 +1270,16 @@ test("server draw: 60 registrations, four present, and identical seats in the br
     eq(c.snap().order.slice().sort().join(","), seats, "the dealt roster matches the bracket");
   }
   ok(active.every(c => c.read("tourCtx.server")), "every player is playing the server table");
+  viewer.el("tourBody").querySelector('button[data-profile-id="p1"]').click();
+  eq(viewedProfiles.splice(0), ["p1"], "the bracket opens the assigned player's profile");
   const button = viewer.sandbox.document.querySelector(".tour-watch-btn");
   viewer.el("tourBody").dispatch("click", { target: button });
   await eventually(w, () => !!viewer.read("tourWatching.snap"), 10000);
   eq(viewer.read("tourWatching.snap.ps.map(p => p.id).sort().join(',')"), seats, "the spectator sees the bracket's players");
+  viewer.el("meProfile").click();
+  const opponent = viewer.el("opponents").querySelector("button.profile-link");
+  opponent.click();
+  eq(viewedProfiles, viewer.read("tourWatching.snap.ps.slice(0, 2).map(p => p.id)"), "both bottom and opponent seats point to the real accounts");
   const turn = active.find(c => c.snap().turn === c.snap().mySeat);
   eq(turn.uiPlay(), "play", "the regular game controls send the move to the server table");
   await eventually(w, () => active.every(c => c.read("srvView.game.moveNo") === 1), 5000);

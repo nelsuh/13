@@ -95,6 +95,7 @@ const OPTIMISTIC_STUCK_MS = 6000;   // our own move has not come back → assume
 const STR = {
   mn: {
     you: "Та",
+    openProfile: name => name + " — профайл нээх",
     botNames: ["Та", "Бот Бат", "Бот Болд", "Бот Сүх"],
     pair: r => r + " хос",
     triple: r => r + " гурав",
@@ -329,6 +330,7 @@ const STR = {
   },
   en: {
     you: "You",
+    openProfile: name => "Open profile for " + name,
     botNames: ["You", "Bot Bat", "Bot Bold", "Bot Sukh"],
     pair: r => r + " pair",
     triple: r => r + " triple",
@@ -757,8 +759,42 @@ function makeAvatarEl(name, avatar, className, isBot) {
   paintAvatar(el, name, avatar, isBot);
   return el;
 }
-function renderMyPlayer() {
+function canOpenPlayerProfile(id) {
+  return typeof id === "string" && !!id.trim() && id !== myId && !/^(guest_|local-)/i.test(id) &&
+    typeof window.Usion?.user?.openProfile === "function";
+}
+function openPlayerProfile(id) {
+  if (canOpenPlayerProfile(id)) window.Usion.user.openProfile(id);
+}
+function playerProfileElement(className, id, name) {
+  const linked = canOpenPlayerProfile(id);
+  const el = document.createElement(linked ? "button" : "div");
+  el.className = className + (linked ? " profile-link" : "");
+  if (linked) {
+    el.type = "button";
+    el.setAttribute("data-profile-id", id);
+    el.setAttribute("aria-label", t("openProfile", name));
+    el.addEventListener("click", () => openPlayerProfile(id));
+  }
+  return el;
+}
+const meProfileEl = document.getElementById("meProfile");
+meProfileEl.addEventListener("click", () => openPlayerProfile(meProfileEl.getAttribute("data-profile-id")));
+function setMeProfile(id, name) {
+  const linked = canOpenPlayerProfile(id);
+  meProfileEl.disabled = !linked;
+  meProfileEl.classList.toggle("profile-link", linked);
+  if (linked) {
+    meProfileEl.setAttribute("data-profile-id", id);
+    meProfileEl.setAttribute("aria-label", t("openProfile", name));
+  } else {
+    meProfileEl.removeAttribute("data-profile-id");
+    meProfileEl.removeAttribute("aria-label");
+  }
+}
+function renderMyPlayer(watchedId) {
   const p = players[mySeat];
+  setMeProfile(p && !p.isBot ? watchedId : null, p?.name);
   if (!p) return;
   meNameEl.textContent = shortName(p.name);
   paintAvatar(meAvatarEl, p.name, p.avatar, p.isBot);
@@ -956,7 +992,8 @@ function autoMove(seat, proxy) {
 // opponents are seated around the table; each shows a fan of face-down cards
 // (one per card held) plus their count, so you can read everyone's hand size.
 const OPP_POSITIONS = { 2: ["top"], 3: ["left", "right"], 4: ["left", "top", "right"] };
-function renderOpponents() {
+function renderOpponents(profileIds = online ? roomPlayerIds : []) {
+  const focused = oppEl.contains(document.activeElement) ? document.activeElement.getAttribute("data-profile-id") : null;
   oppEl.innerHTML = "";
   const positions = OPP_POSITIONS[numPlayers] || ["top", "left", "right"];
   // Side seats stand where the turn line wants to be. Tell the stylesheet they
@@ -975,6 +1012,8 @@ function renderOpponents() {
     const div = document.createElement("div");
     div.className = "opp opp--" + pos + (live ? " turn" : "") + (cnt === 0 ? " done" : "") + (weak ? " weak" : "") + (away ? " away" : "");
     div.dataset.seat = seat;
+    const profileId = p.isBot ? null : profileIds[seat];
+    const identity = playerProfileElement("opp-profile", profileId, p.name);
     const profileTimer = document.createElement("span");
     profileTimer.className = "profile-timer opp-profile-timer";
     const avatarEl = makeAvatarEl(p.name, p.avatar, "opp-avatar", p.isBot);
@@ -984,13 +1023,14 @@ function renderOpponents() {
     timer.className = "opp-timer seat-timer" + (live ? " live" : "");
     timer.innerHTML = ringSVG();
     profileTimer.appendChild(timer);
-    div.appendChild(profileTimer);
-    const nameRow = document.createElement("div");
+    identity.appendChild(profileTimer);
+    const nameRow = document.createElement("span");
     nameRow.className = "opp-name";
     nameRow.innerHTML =
         '<span class="opp-pname">' + escapeHtml(shortName(p.name)) + "</span>" +
         '<span class="opp-score">' + p.total + "</span>";
-    div.appendChild(nameRow);
+    identity.appendChild(nameRow);
+    div.appendChild(identity);
     if (weak) {
       const net = document.createElement("div");
       net.className = "opp-net";
@@ -1002,6 +1042,7 @@ function renderOpponents() {
     fan.innerHTML = '<div class="mini-back"></div>'.repeat(cnt);
     div.appendChild(fan);
     oppEl.appendChild(div);
+    if (focused && identity.getAttribute("data-profile-id") === focused) identity.focus({ preventScroll: true });
   }
 }
 function renderTable() {
@@ -1524,15 +1565,15 @@ function showHandOver(winnerSeat, deltas, newlyOut) {
   order.forEach(seat => {
     const p = players[seat];
     const justOut = newlyOut.includes(seat);
-    const row = document.createElement("div");
-    row.className = "sb-row" + (!p.out && p.total === best ? " lead" : "");
+    const row = playerProfileElement("sb-row" + (!p.out && p.total === best ? " lead" : ""),
+      online && !p.isBot ? roomPlayerIds[seat] : null, p.name);
     const tag = p.out ? '<span class="rv-foul">' + t("eliminatedTag") + "</span>" : (seat === winnerSeat ? t("wonTag") : t("cardsLeft", hands[seat].length));
     row.innerHTML =
-      '<div class="sb-dot" style="background:' + p.color + (p.out ? ";opacity:.4" : "") + '"></div>' +
-      '<div class="sb-name"' + (p.out ? ' style="opacity:.55"' : "") + '>' + escapeHtml(shortName(p.name)) + "</div>" +
-      '<div class="sb-rank" style="width:auto;opacity:.7">' + tag + "</div>" +
-      '<div class="sb-delta" style="color:' + (deltas[seat] ? "#ff9aa2" : "#7be8a8") + '">' + (deltas[seat] ? "+" + deltas[seat] : "—") + "</div>" +
-      '<div class="sb-score">' + p.total + '<small> / ' + loseAt + "</small></div>";
+      '<span class="sb-dot" style="background:' + p.color + (p.out ? ";opacity:.4" : "") + '"></span>' +
+      '<span class="sb-name"' + (p.out ? ' style="opacity:.55"' : "") + '>' + escapeHtml(shortName(p.name)) + "</span>" +
+      '<span class="sb-rank" style="width:auto;opacity:.7">' + tag + "</span>" +
+      '<span class="sb-delta" style="color:' + (deltas[seat] ? "#ff9aa2" : "#7be8a8") + '">' + (deltas[seat] ? "+" + deltas[seat] : "—") + "</span>" +
+      '<span class="sb-score">' + p.total + '<small> / ' + loseAt + "</small></span>";
     sb.appendChild(row);
   });
   const cd = document.getElementById("handCountdown");
@@ -1684,13 +1725,13 @@ function showGameOver() {
   sb.innerHTML = "";
   ranked.forEach(seat => {
     const p = players[seat];
-    const row = document.createElement("div");
-    row.className = "sb-row" + (seat === champ ? " lead" : "");
+    const row = playerProfileElement("sb-row" + (seat === champ ? " lead" : ""),
+      online && !p.isBot ? roomPlayerIds[seat] : null, p.name);
     row.innerHTML =
-      '<div class="sb-dot" style="background:' + p.color + '"></div>' +
-      '<div class="sb-name">' + escapeHtml(shortName(p.name)) + "</div>" +
-      '<div class="sb-rank" style="width:auto;opacity:.7">' + (seat === champ ? t("survived") : t("lostTag")) + "</div>" +
-      '<div class="sb-score">' + p.total + "</div>";
+      '<span class="sb-dot" style="background:' + p.color + '"></span>' +
+      '<span class="sb-name">' + escapeHtml(shortName(p.name)) + "</span>" +
+      '<span class="sb-rank" style="width:auto;opacity:.7">' + (seat === champ ? t("survived") : t("lostTag")) + "</span>" +
+      '<span class="sb-score">' + p.total + "</span>";
     sb.appendChild(row);
   });
   document.getElementById("winnerOverlay").classList.add("show");
@@ -4124,8 +4165,7 @@ function renderLobby() {
     const meta = playerMeta[id] || {};
     const nm = meta.name || (id === myId ? (myName || t("you")) : t("playerN", i + 1));
     const avatar = meta.avatar || (id === myId ? myAvatar : null);
-    const row = document.createElement("div");
-    row.className = "lobby-row" + (id === myId ? " me" : "");
+    const row = playerProfileElement("lobby-row" + (id === myId ? " me" : ""), id, nm);
     const avatarEl = makeAvatarEl(nm, avatar, "lobby-avatar", false);
     markVoiceAvatar(avatarEl, id, false);
     row.appendChild(avatarEl);
@@ -6203,12 +6243,14 @@ function tourRender() {
     const fresh = document.createElement("div");
     if (tt.championId) {
       const p = tourPerson(tt.championId);
-      fresh.appendChild(tourEl("span", "tour-champ-cup", "🏆"));
-      fresh.appendChild(makeAvatarEl(p.name, p.avatar, "tour-avatar", false));
-      const txt = tourEl("div", "tour-champ-text");
-      txt.appendChild(tourEl("div", "tour-champ-label", t("tourChampion")));
-      txt.appendChild(tourEl("div", "tour-champ-name", p.id === myId ? t("you") : p.name));
-      fresh.appendChild(txt);
+      const profile = playerProfileElement("tour-champ-profile", p.id, p.name);
+      profile.appendChild(tourEl("span", "tour-champ-cup", "🏆"));
+      profile.appendChild(makeAvatarEl(p.name, p.avatar, "tour-avatar", false));
+      const txt = tourEl("span", "tour-champ-text");
+      txt.appendChild(tourEl("span", "tour-champ-label", t("tourChampion")));
+      txt.appendChild(tourEl("span", "tour-champ-name", p.id === myId ? t("you") : p.name));
+      profile.appendChild(txt);
+      fresh.appendChild(profile);
     }
     tourSwap(champ, fresh);
   }
@@ -6225,7 +6267,7 @@ function tourRender() {
     body.appendChild(tourEl("div", "tour-section", t("tourEntrants")));
     if (!tt.people.length) body.appendChild(tourEl("p", "tour-empty", t("tourNoEntrants")));
     tt.people.forEach(p => {
-      const row = tourEl("div", "tour-row" + (p.id === myId ? " me" : ""));
+      const row = playerProfileElement("tour-row" + (p.id === myId ? " me" : ""), p.id, p.n);
       row.appendChild(makeAvatarEl(p.n, p.a, "tour-avatar", false));
       row.appendChild(tourEl("span", "tour-name", shortName(p.n)));
       const wins = tourWinsOf(p.id);
@@ -6268,7 +6310,7 @@ function tourRender() {
       m.playerIds.forEach(id => {
         const p = tourPerson(id);
         const won = m.done && m.winnerId === id, lost = (m.done && m.winnerId !== id) || outs.indexOf(id) >= 0;
-        const row = tourEl("div", "tour-seat" + (won ? " won" : "") + (lost ? " lost" : ""));
+        const row = playerProfileElement("tour-seat" + (won ? " won" : "") + (lost ? " lost" : ""), id, p.name);
         row.appendChild(makeAvatarEl(p.name, p.avatar, "tour-avatar sm", false));
         row.appendChild(tourEl("span", "tour-name", id === myId ? t("you") : shortName(p.name)));
         if (won) row.appendChild(tourEl("span", "tour-win", "✓"));
@@ -6624,8 +6666,7 @@ function renderTourLobby() {
       const meta = playerMeta[id] || {};
       const p = tourPerson(id);
       const nm = id === myId ? (myName || t("you")) : (meta.name || p.name);
-      const row = document.createElement("div");
-      row.className = "lobby-row" + (id === myId ? " me" : "");
+      const row = playerProfileElement("lobby-row" + (id === myId ? " me" : ""), id, nm);
       row.appendChild(makeAvatarEl(nm, meta.avatar || p.avatar, "lobby-avatar", false));
       row.appendChild(tourEl("span", "lobby-name", shortName(nm)));
       row.appendChild(tourEl("span", "lobby-badge " + (here ? "ready" : "wait"), here ? t("tourHere") : t("tourAway")));
@@ -6815,7 +6856,7 @@ function tourRenderFame(body) {
   if (!list.length) return;
   body.appendChild(tourEl("div", "tour-section", t("tourFameTitle")));
   list.forEach((e, i) => {
-    const row = tourEl("div", "tour-row tour-fame-row" + (e.id === myId ? " me" : ""));
+    const row = playerProfileElement("tour-row tour-fame-row" + (e.id === myId ? " me" : ""), e.id, e.n);
     row.appendChild(tourEl("span", "tour-rank" + (i < 3 ? " top" + (i + 1) : ""), String(i + 1)));
     row.appendChild(makeAvatarEl(e.n, e.a, "tour-avatar", false));
     row.appendChild(tourEl("span", "tour-name", e.id === myId ? t("you") : shortName(e.n)));
@@ -7118,6 +7159,7 @@ function tourStopWatch(quiet) {
   document.body.classList.remove("spectating");
   if (!was) return;
   // Clear the table we drew, so the next screen starts clean.
+  setMeProfile(null);
   oppEl.innerHTML = ""; tableComboEl.innerHTML = ""; handEl.innerHTML = "";
   turnLine.textContent = "—"; turnLine.className = "turn-line";
   if (quiet !== true) openTournament();
@@ -7166,6 +7208,7 @@ function tourRenderWatch() {
   document.getElementById("specViewersBox").title = t("tourLobbyTitle", st && st.isFinal ? t("tourFinal") : t("tourStage", w.stage), w.table);
   const snap = w.snap;
   if (!snap) {
+    setMeProfile(null);
     oppEl.innerHTML = ""; tableComboEl.innerHTML = ""; handEl.innerHTML = "";
     meNameEl.textContent = ""; if (meScoreEl) meScoreEl.textContent = "";
     turnLine.textContent = t("tourWatchWaiting"); turnLine.className = "turn-line";
@@ -7189,7 +7232,7 @@ function tourRenderWatch() {
     roomPlayerIds = snap.ps.map(p => p.id); online = false;
     const tl = Number(snap.tl);
     turnLeft = Number.isFinite(tl) ? Math.max(0, Math.round(tl - (tourNow() - w.gotAt) / 1000)) : TOUR_TURN_SECONDS;
-    renderMyPlayer(); renderOpponents(); renderTable(); renderMyScore(); updateTimers();
+    renderMyPlayer(roomPlayerIds[0]); renderOpponents(roomPlayerIds); renderTable(); renderMyScore(); updateTimers();
   } finally {
     // …and put the real state back.
     players = saved.players; hands = saved.hands; numPlayers = saved.numPlayers; mySeat = saved.mySeat;
