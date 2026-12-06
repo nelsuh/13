@@ -22,7 +22,7 @@ export function memoryStore() {
     kind: 'memory',
     async ping() {},
     async getPref(userId) { return prefs.get(userId) || null; },
-    async standingRegistrations() { return [...prefs.values()].filter(p => p.daily || p.tournamentDaily); },
+    async standingRegistrations(since = 0) { return [...prefs.values()].filter(p => (p.daily || p.tournamentDaily) && (p.dailySeen ?? 0) >= since); },
     async eventRegistrations(startsAt) { return [...events.values()].filter(e => e.startsAt === startsAt); },
     async getEvent(userId, startsAt) { return events.get(`${startsAt}:${userId}`) || null; },
     async setPref(userId, patch) {
@@ -154,14 +154,23 @@ export async function mongoStore(uri, dbName = 't13') {
   await events.createIndex({ userId: 1, startsAt: 1 });
   await events.createIndex({ startsAt: 1 });
   await prefs.createIndex({ daily: 1, enabled: 1 });
+  await prefs.createIndex({ dailySeen: 1 });
   await tables.createIndex({ startsAt: 1 });
   await tables.createIndex({ nextAt: 1 });
   return {
     kind: 'mongo',
     async ping() { await db.command({ ping: 1 }); },
     async getPref(userId) { return prefs.findOne({ _id: userId }); },
-    async standingRegistrations() { return prefs.find({ $or: [{ daily: true }, { tournamentDaily: { $exists: true } }] }).toArray(); },
-    async eventRegistrations(startsAt) { return events.find({ startsAt }).toArray(); },
+    // 2026-12-06: unfiltered, this scanned every pref and took over 4 s, longer
+    // than the tournament screen waits. Only rows seen since `since` can count
+    // (standingAt), and only the fields the roster reads come back.
+    async standingRegistrations(since = 0) {
+      return prefs.find({ dailySeen: { $gte: since }, $or: [{ daily: true }, { tournamentDaily: { $exists: true } }] },
+        { projection: { daily: 1, dailySeen: 1, tournamentDaily: 1, tournamentProfile: 1 } }).toArray();
+    },
+    async eventRegistrations(startsAt) {
+      return events.find({ startsAt }, { projection: { userId: 1, enrolled: 1, profile: 1 } }).toArray();
+    },
     async getEvent(userId, startsAt) { return events.findOne({ _id: `${startsAt}:${userId}` }); },
     async setPref(userId, patch) {
       return prefs.findOneAndUpdate({ _id: userId }, { $set: { ...patch, updatedAt: new Date() } },

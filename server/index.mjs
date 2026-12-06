@@ -123,7 +123,7 @@ export function createApp({ store, identity, notifier, leadMs = TOUR_CHECKIN_MS,
     const startsAt = tourCurrentStart(now());
     return {
       ping: await timed(() => store.ping()),
-      standing: await timed(() => store.standingRegistrations()),
+      standing: await timed(() => store.standingRegistrations(startsAt - 7 * DAY)),
       tonight: await timed(() => store.eventRegistrations(startsAt)),
     };
   }

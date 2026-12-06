@@ -91,6 +91,7 @@ export function createTournament(store) {
       if (!saved) return [409, { error: 'registration_changed' }];
     }
     if (!closed) await store.setTournamentEnrollment(userId, startsAt, today || daily, profile, now);
+    rosterCache.clear();
     return [200, { accepted: true }];
   }
 
@@ -106,8 +107,22 @@ export function createTournament(store) {
     return accepted ? [200, { accepted }] : [409, { error: 'attendance_closed' }];
   }
 
-  async function registeredPlayers(startsAt) {
-    const [prefs, events] = await Promise.all([store.standingRegistrations(), store.eventRegistrations(startsAt)]);
+  // Every phone on the tournament screen polls the view; near the start that is
+  // hundreds a minute. One roster read serves all of them for ROSTER_TTL_MS, and
+  // a registration change drops it so the player sees their own change at once.
+  const rosterCache = new Map();   // startsAt → { at, promise }
+  const ROSTER_TTL_MS = 2000;
+  function registeredPlayers(startsAt) {
+    const hit = rosterCache.get(startsAt), t = Date.now();
+    if (hit && t - hit.at < ROSTER_TTL_MS) return hit.promise;
+    const promise = readRegisteredPlayers(startsAt);
+    rosterCache.clear();
+    rosterCache.set(startsAt, { at: t, promise });
+    promise.catch(() => { if (rosterCache.get(startsAt)?.promise === promise) rosterCache.delete(startsAt); });
+    return promise;
+  }
+  async function readRegisteredPlayers(startsAt) {
+    const [prefs, events] = await Promise.all([store.standingRegistrations(startsAt - DAILY_MS), store.eventRegistrations(startsAt)]);
     const entries = new Map();
     for (const p of prefs) if (standingAt(p, startsAt)) entries.set(p._id, entryAt(p._id, p, null, startsAt));
     for (const e of events) {
@@ -121,9 +136,10 @@ export function createTournament(store) {
 
   async function view(userId, startsAt, now) {
     const registrations = registeredPlayers(startsAt);
-    const [bracket, entries, me] = await Promise.all([
+    let [bracket, entries, me] = await Promise.all([
       getBracket(startsAt, now, registrations), registrations, store.getPref(userId),
     ]);
+    entries = new Map(entries);   // the roster read is shared between requests: never change it
     for (const p of bracket.players || []) entries.set(p.id, p);
     if (me?.daily && now - (me.dailySeen || 0) > 12 * 60 * 60 * 1000 && standingAt(me, startsAt)) {
       await store.setPref(userId, { dailySeen: now });
