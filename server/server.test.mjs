@@ -197,6 +197,32 @@ test('tournament tables advance unattended, survive restart, and reject third-pa
   } finally { await s.close(); }
 });
 
+test('a cancelled event hands over to tomorrow registration a minute later', async () => {
+  const s = await setup();
+  const startsAt = Date.UTC(2026, 11, 8, 11), tomorrow = startsAt + 24 * 60 * MIN;
+  const url = '/api/tournament/v3';
+  try {
+    s.setClock(startsAt - 3 * MIN);
+    for (const p of ['alice', 'bob']) assert.equal((await s.call('POST', url + '/registration', p, { startsAt, kind: 'today', n: p })).status, 200);
+    s.setClock(startsAt - MIN);
+    assert.equal((await s.call('POST', url, 'alice', { startsAt })).status, 200);   // bob never comes
+    s.setClock(startsAt + 5000);
+    const failed = (await s.call('GET', url + '?startsAt=' + startsAt, 'alice')).data;
+    assert.equal(failed.phase, 'cancelled');
+    assert.equal(failed.rolled, false);
+    assert.equal((await s.call('POST', url + '/registration', 'alice', { startsAt: tomorrow, kind: 'today', n: 'alice' })).status, 400);
+
+    s.setClock(startsAt + 5000 + MIN);
+    assert.equal((await s.call('GET', url + '?startsAt=' + startsAt, 'alice')).data.rolled, true);
+    assert.equal((await s.call('POST', url + '/registration', 'alice', { startsAt: tomorrow, kind: 'today', n: 'alice' })).status, 200);
+    const next = (await s.call('GET', url + '?startsAt=' + tomorrow, 'alice')).data;
+    assert.equal(next.players, null);   // not drawn yet: the page shows registration by the clock
+    assert.equal(next.rolled, false);
+    assert.deepEqual(next.registered.map(p => p.id), ['alice']);
+    assert.equal((await s.call('POST', url + '/registration', 'bob', { startsAt, kind: 'today', n: 'bob' })).status, 409);
+  } finally { await s.close(); }
+});
+
 test('standing registration changes after signup closes take effect next day', async () => {
   const s = await setup();
   const start = Date.UTC(2026, 11, 3, 11), url = '/api/tournament/v3';

@@ -5370,11 +5370,15 @@ function tourStartOn(ms) {
 }
 // The event that is "today's": the next one, or tonight's for a few hours
 // after it started, while it may still be running (tourDerive tells which).
+// A cancelled event the server has handed over to tomorrow's (draw.rolled):
+// its grey bracket gives way to the next registration (2026-12-06).
+let tourRolledFrom = null;
 function tourCurrentStart(now) {
   const o = tourOverrideStart();
   if (o != null) return o;
   const start = tourStartOn(now);
-  return start <= now - 6 * 3600 * 1000 ? tourStartOn(start + TOUR_DAY_MS) : start;   // long finished → tomorrow's
+  if (start <= now - 6 * 3600 * 1000 || start === tourRolledFrom) return tourStartOn(start + TOUR_DAY_MS);   // finished → tomorrow's
+  return start;
 }
 // The event after `startsAt` (a schedule change can move its hour).
 function tourNextStart(startsAt) {
@@ -5639,6 +5643,11 @@ async function tourLoadAuthority(at, now) {
   const rec = await tourServerRequest("?startsAt=" + at);
   if (!rec.ok || rec.data.startsAt !== at || !Array.isArray(rec.data.registered)) return;
   const draw = rec.data;
+  if (draw.rolled && draw.phase === "cancelled" && tourOverrideStart() == null) {
+    tourRolledFrom = at;
+    setTimeout(() => { tourLoad().then(tourRender, () => {}); }, 0);
+    return;
+  }
   tour.roster = draw.registered.map(p => {
     const legacy = tour.legacyPeople.find(row => row.id === p.id);
     return { ...p, n: p.n || legacy?.n || "", a: p.a || legacy?.a || null };

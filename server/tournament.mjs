@@ -15,6 +15,10 @@ const API = '/api/tournament/v3';
 // from 2026-12-07 (on 2026-12-06 the tournament screen could not load).
 const MISSES_FROM = Date.UTC(2026, 11, 7);
 const MISS_LIMIT = 3;
+// A cancelled event (nobody came, or every table closed without a winner) hands
+// the screen to tomorrow's registration a minute after it is seen to fail,
+// instead of leaving a grey bracket up until 01:00 (2026-12-06).
+const ROLL_AFTER_MS = 60 * 1000;
 
 export const usesTournamentServer = startsAt => startsAt >= DRAW_FROM && tourStartOn(startsAt) === startsAt;
 const late = (startsAt, now) => now >= startsAt - REGISTRATION_CUTOFF_MS;
@@ -37,6 +41,11 @@ export function createTournament(store, { rosterFreshMs = 15000 } = {}) {
   const lock = new Map();
   let ticking = false;
   const settled = new Set();
+  const failedAt = new Map();   // startsAt → when this process saw it cancelled
+  function currentStart(now) {
+    const start = tourCurrentStart(now), at = failedAt.get(start);
+    return at != null && now >= at + ROLL_AFTER_MS ? tourStartOn(start + DAY) : start;
+  }
 
   function serialize(userId, run) {
     const previous = lock.get(userId) || Promise.resolve();
@@ -59,6 +68,7 @@ export function createTournament(store, { rosterFreshMs = 15000 } = {}) {
     }
     const openedAt = frozen ? (frozen.openedAt ?? startsAt + PREVIOUS_DRAW_DELAY_MS) : opensAt;
     const bracket = await tables.bracket(startsAt, openedAt, frozen, now);
+    if (bracket.phase === 'cancelled' && !failedAt.has(startsAt)) failedAt.set(startsAt, now);
     if (!settled.has(startsAt) && (bracket.phase === 'complete' || bracket.phase === 'cancelled')) {
       if (bracket.championId) {
         const p = frozen.players.find(player => player.id === bracket.championId);
@@ -208,7 +218,8 @@ export function createTournament(store, { rosterFreshMs = 15000 } = {}) {
       await store.setPref(userId, { dailySeen: now });
     }
     const reason = bracket.reason === 'absent' && entries.size < 2 ? 'few' : bracket.reason;
-    return [200, { ...bracket, reason, registered: [...entries.values()], daily: !!(me?.tournamentDaily?.active ?? me?.daily) }];
+    return [200, { ...bracket, reason, registered: [...entries.values()], daily: !!(me?.tournamentDaily?.active ?? me?.daily),
+      rolled: currentStart(now) > startsAt }];
   }
 
   async function request(path, method, userId, query, body, now) {
@@ -216,9 +227,9 @@ export function createTournament(store, { rosterFreshMs = 15000 } = {}) {
     if (path === API + '/champions' && method === 'GET') return [200, await store.tournamentChampions()];
     const startsAt = method === 'GET' ? Number(query.get('startsAt')) : body.startsAt;
     if (!Number.isSafeInteger(startsAt) || !usesTournamentServer(startsAt) ||
-        startsAt < now - 3 * DAY || startsAt > tourCurrentStart(now)) return [400, { error: 'invalid_tournament' }];
+        startsAt < now - 3 * DAY || startsAt > currentStart(now)) return [400, { error: 'invalid_tournament' }];
     if (path === API + '/registration' && method === 'POST') {
-      if (startsAt !== tourCurrentStart(now)) return [409, { error: 'registration_closed' }];
+      if (startsAt !== currentStart(now)) return [409, { error: 'registration_closed' }];
       return serialize(userId, () => registration(userId, startsAt, body, now));
     }
     if (path === API && method === 'GET') return view(userId, startsAt, now);
@@ -244,6 +255,7 @@ export function createTournament(store, { rosterFreshMs = 15000 } = {}) {
       if (usesTournamentServer(startsAt) && now >= startsAt + DRAW_DELAY_MS && !settled.has(startsAt)) pending.add(startsAt);
       for (const start of pending) if (!settled.has(start)) await getBracket(start, now);
       for (const start of settled) if (start < now - 3 * DAY) settled.delete(start);
+      for (const start of failedAt.keys()) if (start < now - 3 * DAY) failedAt.delete(start);
     } finally { ticking = false; }
   }
 
