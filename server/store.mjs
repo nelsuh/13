@@ -95,6 +95,11 @@ export function memoryStore() {
       return [...tournaments].filter(([, event]) => event.draw && !event.finished).map(([startsAt]) => startsAt);
     },
     async finishTournament(startsAt) { tournament(startsAt).finished = true; },
+    async claimTournamentMisses(startsAt) {
+      const event = tournament(startsAt);
+      if (event.missesDone) return false;
+      event.missesDone = true; return true;
+    },
     async recordTournamentChampion(rec) { if (!champions.has(rec.startsAt)) champions.set(rec.startsAt, { ...rec }); },
     async tournamentChampions() {
       const records = [...champions.values()].sort((a, b) => b.startsAt - a.startsAt);
@@ -166,7 +171,7 @@ export async function mongoStore(uri, dbName = 't13') {
     // (standingAt), and only the fields the roster reads come back.
     async standingRegistrations(since = 0) {
       return prefs.find({ dailySeen: { $gte: since }, $or: [{ daily: true }, { tournamentDaily: { $exists: true } }] },
-        { projection: { daily: 1, dailySeen: 1, tournamentDaily: 1, tournamentProfile: 1 } }).toArray();
+        { projection: { daily: 1, dailySeen: 1, tournamentDaily: 1, tournamentProfile: 1, tournamentMisses: 1 } }).toArray();
     },
     async eventRegistrations(startsAt) {
       return events.find({ startsAt }, { projection: { userId: 1, enrolled: 1, profile: 1 } }).toArray();
@@ -255,6 +260,10 @@ export async function mongoStore(uri, dbName = 't13') {
       return list.map(row => row._id);
     },
     async finishTournament(startsAt) { await tournaments.updateOne({ _id: startsAt, finished: { $ne: true } }, { $set: { finished: true } }); },
+    // Once per event, across server instances: who counts the missed draws.
+    async claimTournamentMisses(startsAt) {
+      return (await tournaments.updateOne({ _id: startsAt, missesDone: { $ne: true } }, { $set: { missesDone: true } })).modifiedCount === 1;
+    },
     async recordTournamentChampion(rec) {
       try { await champions.updateOne({ _id: rec.startsAt }, { $setOnInsert: rec }, { upsert: true }); }
       catch (err) { if (!(err instanceof MongoServerError) || err.code !== 11000) throw err; }

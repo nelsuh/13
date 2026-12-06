@@ -10,6 +10,11 @@ const DRAW_DELAY_MS = 3000;
 const PREVIOUS_DRAW_DELAY_MS = 6000;
 const DAILY_MS = 7 * DAY;
 const API = '/api/tournament/v3';
+// «Every evening» is for players who come: a standing registrant not checked in
+// for MISS_LIMIT draws in a row is signed out from the next event on. Counted
+// from 2026-12-07 (on 2026-12-06 the tournament screen could not load).
+const MISSES_FROM = Date.UTC(2026, 11, 7);
+const MISS_LIMIT = 3;
 
 export const usesTournamentServer = startsAt => startsAt >= DRAW_FROM && tourStartOn(startsAt) === startsAt;
 const late = (startsAt, now) => now >= startsAt - REGISTRATION_CUTOFF_MS;
@@ -47,9 +52,10 @@ export function createTournament(store) {
       frozen = await store.getTournamentDraw(startsAt);
       if (!frozen) {
         // Players can withdraw after checking in, until registration closes.
-        const entries = await (registrations ?? registeredPlayers(startsAt));
+        const entries = await readRegisteredPlayers(startsAt);
         frozen = await store.finalizeTournament(startsAt, opensAt, [...entries.keys()]);
       }
+      if (frozen) countMisses(startsAt, frozen, now).catch(e => console.error('tournament misses', e.message));
     }
     const openedAt = frozen ? (frozen.openedAt ?? startsAt + PREVIOUS_DRAW_DELAY_MS) : opensAt;
     const bracket = await tables.bracket(startsAt, openedAt, frozen, now);
@@ -62,6 +68,24 @@ export function createTournament(store) {
       settled.add(startsAt);
     }
     return bracket;
+  }
+
+  const missesCounted = new Set();
+  async function countMisses(startsAt, frozen, now) {
+    if (startsAt < MISSES_FROM || missesCounted.has(startsAt)) return;
+    missesCounted.add(startsAt);
+    if (!(await store.claimTournamentMisses(startsAt))) return;
+    const here = new Set(frozen.players.map(p => p.id));
+    const [prefs, events] = await Promise.all([store.standingRegistrations(startsAt - DAILY_MS), store.eventRegistrations(startsAt)]);
+    const withdrawn = new Set(events.filter(e => e.enrolled === false).map(e => e.userId));
+    for (const p of prefs) {
+      if (!standingAt(p, startsAt) || withdrawn.has(p._id)) continue;
+      if (here.has(p._id)) { if (p.tournamentMisses) await store.setPref(p._id, { tournamentMisses: 0 }); continue; }
+      const misses = (p.tournamentMisses || 0) + 1;
+      if (misses < MISS_LIMIT) { await store.setPref(p._id, { tournamentMisses: misses }); continue; }
+      await store.setTournamentStanding(p._id, { daily: false, tournamentMisses: 0, tournamentDroppedAt: now,
+        tournamentDaily: { active: false, effectiveAt: tourStartOn(startsAt + DAY), previous: true } }, now);
+    }
   }
 
   async function registration(userId, startsAt, body, now) {
@@ -84,14 +108,14 @@ export function createTournament(store) {
     }
     if (daily || stop) {
       const saved = await store.setTournamentStanding(userId, {
-        daily, dailySeen: now, tournamentProfile: profile,
+        daily, dailySeen: now, tournamentProfile: profile, tournamentMisses: 0,
         tournamentDaily: { active: daily, effectiveAt: closed ? tourStartOn(startsAt + DAY) : startsAt,
           previous: closed && standingAt(pref, startsAt) },
       }, now);
       if (!saved) return [409, { error: 'registration_changed' }];
     }
     if (!closed) await store.setTournamentEnrollment(userId, startsAt, today || daily, profile, now);
-    rosterCache.clear();
+    rosterChanged(startsAt);
     return [200, { accepted: true }];
   }
 
@@ -108,19 +132,32 @@ export function createTournament(store) {
   }
 
   // Every phone on the tournament screen polls the view; near the start that is
-  // hundreds a minute. One roster read serves all of them for ROSTER_TTL_MS, and
-  // a registration change drops it so the player sees their own change at once.
-  const rosterCache = new Map();   // startsAt → { at, promise }
-  const ROSTER_TTL_MS = 2000;
+  // hundreds a minute, and the roster read takes seconds (2026-12-06: 3.8 s for
+  // 1086 standing rows). So the view gets the last roster at once and a refresh
+  // runs behind it when that is over ROSTER_FRESH_MS old or a registration
+  // changed; each player's own row is read fresh in view(). The draw itself
+  // reads the roster directly, never from here.
+  const rosterCache = new Map();   // startsAt → { at, value, promise, refreshing }
+  const ROSTER_FRESH_MS = 5000;
   function registeredPlayers(startsAt) {
-    const hit = rosterCache.get(startsAt), t = Date.now();
-    if (hit && t - hit.at < ROSTER_TTL_MS) return hit.promise;
-    const promise = readRegisteredPlayers(startsAt);
-    rosterCache.clear();
-    rosterCache.set(startsAt, { at: t, promise });
-    promise.catch(() => { if (rosterCache.get(startsAt)?.promise === promise) rosterCache.delete(startsAt); });
-    return promise;
+    const hit = rosterCache.get(startsAt);
+    if (!hit) {
+      const promise = readRegisteredPlayers(startsAt);
+      const entry = { at: Date.now(), value: null, promise, refreshing: false };
+      rosterCache.clear();
+      rosterCache.set(startsAt, entry);
+      promise.then(v => { entry.value = v; }, () => { if (rosterCache.get(startsAt) === entry) rosterCache.delete(startsAt); });
+      return promise;
+    }
+    if (hit.value && Date.now() - hit.at >= ROSTER_FRESH_MS && !hit.refreshing) {
+      hit.refreshing = true;
+      const started = Date.now();
+      readRegisteredPlayers(startsAt).then(v => { hit.value = v; hit.at = started; }, () => {})
+        .finally(() => { hit.refreshing = false; });
+    }
+    return hit.value ? Promise.resolve(hit.value) : hit.promise;
   }
+  function rosterChanged(startsAt) { const hit = rosterCache.get(startsAt); if (hit) hit.at = 0; }
   async function readRegisteredPlayers(startsAt) {
     const [prefs, events] = await Promise.all([store.standingRegistrations(startsAt - DAILY_MS), store.eventRegistrations(startsAt)]);
     const entries = new Map();
@@ -136,10 +173,14 @@ export function createTournament(store) {
 
   async function view(userId, startsAt, now) {
     const registrations = registeredPlayers(startsAt);
-    let [bracket, entries, me] = await Promise.all([
-      getBracket(startsAt, now, registrations), registrations, store.getPref(userId),
+    let [bracket, entries, me, event] = await Promise.all([
+      getBracket(startsAt, now, registrations), registrations, store.getPref(userId), store.getEvent(userId, startsAt),
     ]);
     entries = new Map(entries);   // the roster read is shared between requests: never change it
+    // The asking player's own row, fresh: the shared roster may predate their tap.
+    const own = entryAt(userId, me, event, startsAt), had = entries.get(userId);
+    if (own) entries.set(userId, { ...had, id: userId, n: own.n || had?.n || '', a: own.a || had?.a || null });
+    else entries.delete(userId);
     for (const p of bracket.players || []) entries.set(p.id, p);
     if (me?.daily && now - (me.dailySeen || 0) > 12 * 60 * 60 * 1000 && standingAt(me, startsAt)) {
       await store.setPref(userId, { dailySeen: now });

@@ -216,6 +216,37 @@ test('standing registration changes after signup closes take effect next day', a
   } finally { await s.close(); }
 });
 
+test('«every evening» is dropped after three draws in a row without checking in', async () => {
+  const s = await setup();
+  const first = Date.UTC(2026, 11, 7, 11), url = '/api/tournament/v3', DAY = 86400000;
+  const settle = () => new Promise(r => setTimeout(r, 30));
+  try {
+    s.setClock(first - MIN);
+    for (const id of ['comes', 'skips', 'once']) {
+      assert.equal((await s.call('POST', url + '/registration', id, { startsAt: first, kind: 'daily', n: id })).status, 200);
+    }
+    for (let day = 0; day < 3; day++) {
+      const start = first + day * DAY;
+      s.setClock(start);
+      assert.equal((await s.call('POST', url, 'comes', { startsAt: start })).status, 200);
+      // 'once' misses the first two, comes to the third: the count starts over.
+      if (day === 2) assert.equal((await s.call('POST', url, 'once', { startsAt: start })).status, 200);
+      s.setClock(start + 3000);
+      await s.app.runTournament();
+      await settle();
+      await s.app.runTournament();   // counted once per event, however often it is drawn
+      await settle();
+    }
+    const fourth = first + 3 * DAY;
+    s.setClock(fourth);
+    assert.equal((await s.call('POST', url, 'comes', { startsAt: fourth })).status, 200, 'a regular stays registered');
+    assert.equal((await s.call('POST', url, 'once', { startsAt: fourth })).status, 200, 'coming back resets the count');
+    assert.equal((await s.call('POST', url, 'skips', { startsAt: fourth })).status, 403, 'three misses in a row sign them out');
+    const view = (await s.call('GET', url + '?startsAt=' + fourth, 'skips')).data;
+    assert.equal(view.daily, false, 'their screen offers «every evening» again');
+  } finally { await s.close(); }
+});
+
 test('a complete tournament records its champion on the server exactly once', async () => {
   const s = await setup();
   const start = Date.UTC(2026, 11, 3, 11), url = '/api/tournament/v3';

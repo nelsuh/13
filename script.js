@@ -268,7 +268,7 @@ const STR = {
       "Тоглолтын дундуур холболт тасарвал тухайн тойргийг бот дуусгана. Тойрог дуусахад буцаж ирээгүй бол хасагдана. Бот хожсон ширээнээс хэн ч шалгарахгүй.",
       "Цагтаа ганцаараа ирвэл шууд шалгарна. Хоцорч ирсэн бол шалгарахгүй. Хэн ч ирээгүй, эсвэл 3 минут хэн ч идэвхгүй ширээ ялагчгүй хаагдана.",
       "2-оос цөөн хүн бүртгүүлбэл тэмцээн цуцлагдана.",
-      "«Орой бүр» бүртгэл цаашдын бүх тэмцээнд хүчинтэй, цуцлах хүртэл. Долоо хоног апп нээгээгүй бол автоматаар цуцлагдана."
+      "«Орой бүр» бүртгэл цаашдын бүх тэмцээнд хүчинтэй, цуцлах хүртэл. Долоо хоног апп нээгээгүй, эсвэл 3 тэмцээнд дараалан ирээгүй бол автоматаар цуцлагдана."
     ],
     tourLobbyTitle: (st, k) => st + " · Ширээ " + k,
     tourLobbyStartsIn: s => "Эхлэхэд " + s,
@@ -500,7 +500,8 @@ const STR = {
       "Not at your table within 30 seconds of the start = out. No bots fill in.",
       "Lose your connection mid-match and a bot finishes that round for you; not back when it ends = out. Nobody goes through from a table the bot wins.",
       "Alone at the table on time = you go through. Late = you don't. A table nobody came to, or nobody was active at for 3 minutes, closes without a winner.",
-      "Fewer than 2 registrations cancels the tournament."
+      "Fewer than 2 registrations cancels the tournament.",
+      "«Every evening» stays on until you stop it. It stops by itself after a week without opening the app, or after 3 tournaments in a row you did not come to."
     ],
     tourLobbyTitle: (st, k) => st + " · Table " + k,
     tourLobbyStartsIn: s => "Starts in " + s,
@@ -5836,7 +5837,7 @@ async function tourServerRequest(path = "", method = "GET", body) {
   try {
     const url = "/api/tournament/v3" + path;
     const res = await window.fetch(url, { method, headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json" },
-      signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(4500) : undefined,
+      signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined,
       body: body ? JSON.stringify(body) : undefined });
     return { ok: res.ok, data: await res.json() };
   } catch (_) { return { ok: false, data: {} }; }
