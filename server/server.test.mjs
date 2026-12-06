@@ -55,6 +55,8 @@ test('serves the game, and nothing but the game', async () => {
       assert.equal((await fetch(s.base + p)).status, 404, p);
     assert.equal((await s.call('GET', '/healthz')).data.ok, true);
     assert.equal((await s.call('GET', '/health')).data.ok, true, 'the game host checks /health');
+    const db = (await s.call('GET', '/health')).data.db;
+    assert.equal(db.ping.ok && db.standing.ok && db.tonight.ok, true, 'health says the database answers the tournament reads');
   } finally { await s.close(); }
 });
 

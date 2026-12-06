@@ -112,10 +112,32 @@ export function createApp({ store, identity, notifier, leadMs = TOUR_CHECKIN_MS,
     return json(res, 404, { error: 'not_found' });
   }
 
+  async function dbHealth() {
+    const timed = async (run) => {
+      const t0 = Date.now();
+      try {
+        const v = await Promise.race([run(), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 4000))]);
+        return { ok: true, ms: Date.now() - t0, ...(Array.isArray(v) ? { n: v.length } : {}) };
+      } catch (e) { return { ok: false, ms: Date.now() - t0, error: String(e?.message || e).slice(0, 120) }; }
+    };
+    const startsAt = tourCurrentStart(now());
+    return {
+      ping: await timed(() => store.ping()),
+      standing: await timed(() => store.standingRegistrations()),
+      tonight: await timed(() => store.eventRegistrations(startsAt)),
+    };
+  }
+
   async function handle(req, res) {
     const { pathname, searchParams } = new URL(req.url, 'http://x');
     try {
-      if (pathname === '/health' || pathname === '/healthz') return json(res, 200, { ok: true, store: store.kind, notify: notifier.enabled });
+      // Always 200 (the game host rolls back a release whose health fails), but
+      // says whether the database answers and how fast the tournament's own
+      // reads are: a slow or lost Mongo leaves the tournament screen unable to
+      // load while everything else looks fine (2026-12-06).
+      if (pathname === '/health' || pathname === '/healthz') {
+        return json(res, 200, { ok: true, store: store.kind, notify: notifier.enabled, db: await dbHealth() });
+      }
       // The tournament's clock. Every phone runs the event on its own clock, and a
       // phone set by hand can be minutes off: it registers after the draw, deals
       // early, stamps results in the future. The page measures its offset from this.

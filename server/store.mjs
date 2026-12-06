@@ -20,6 +20,7 @@ export function memoryStore() {
   }
   return {
     kind: 'memory',
+    async ping() {},
     async getPref(userId) { return prefs.get(userId) || null; },
     async standingRegistrations() { return [...prefs.values()].filter(p => p.daily || p.tournamentDaily); },
     async eventRegistrations(startsAt) { return [...events.values()].filter(e => e.startsAt === startsAt); },
@@ -157,6 +158,7 @@ export async function mongoStore(uri, dbName = 't13') {
   await tables.createIndex({ nextAt: 1 });
   return {
     kind: 'mongo',
+    async ping() { await db.command({ ping: 1 }); },
     async getPref(userId) { return prefs.findOne({ _id: userId }); },
     async standingRegistrations() { return prefs.find({ $or: [{ daily: true }, { tournamentDaily: { $exists: true } }] }).toArray(); },
     async eventRegistrations(startsAt) { return events.find({ startsAt }).toArray(); },
