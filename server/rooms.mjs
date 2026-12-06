@@ -119,22 +119,28 @@ export function createRooms({ send, clock = { now: () => Date.now(), setTimeout,
     startOpen(room, humans);
   }
 
+  // The live bot seat with the fewest points, or -1 when no bot is still playing.
+  function takeoverSeat(room) {
+    const players = room.match.m.players;
+    let seat = -1;
+    players.forEach((p, s) => { if (p.isBot && !p.out && (seat < 0 || p.total < players[seat].total)) seat = s; });
+    return seat;
+  }
   function joinOpen(id) {
     const u = user(id);
     const here = u.roomKey && rooms.get(u.roomKey);
     if (here && here.mode === 'open' && here.match && here.match.m.players.some(p => p.id === id)) { broadcast(here); return here; }
     leave(id);
-    // The fullest table with a bot seat to take; a finished table is restarting, skip it.
+    // The fullest table with a bot seat still in the match; a finished table is
+    // restarting, skip it. An eliminated bot seat has no cards: a newcomer put
+    // there would only sit out and watch the others finish, so it is never offered.
     let best = null;
     for (const r of rooms.values()) {
-      if (r.mode !== 'open' || !r.match || r.match.m.phase === 'over') continue;
-      const h = humansAt(r);
-      if (h < OPEN_SEATS && (!best || h > humansAt(best))) best = r;
+      if (r.mode !== 'open' || !r.match || r.match.m.phase === 'over' || takeoverSeat(r) < 0) continue;
+      if (!best || humansAt(r) > humansAt(best)) best = r;
     }
     if (!best) { const r = newOpen(); u.roomKey = r.key; startOpen(r, [id]); return r; }
-    const m = best.match.m;
-    let seat = -1;
-    m.players.forEach((p, s) => { if (p.isBot && (seat < 0 || p.total < m.players[seat].total)) seat = s; });
+    const seat = takeoverSeat(best);
     best.match.setOccupant(seat, u.profile);
     u.roomKey = best.key;
     best.missed.delete(id);

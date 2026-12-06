@@ -68,6 +68,35 @@ test('open: a second player takes over the lowest-scoring bot seat at the same t
   assert.equal(w.last('u2').game.myHand.length, g.m.hands[cheapest].length);
 });
 
+test('open: a newcomer never takes an eliminated bot seat', () => {
+  const w = world();
+  w.join('u1'); w.rooms.joinOpen('u1');
+  w.join('u2'); w.rooms.joinOpen('u2');
+  const g = w.rooms.roomOf('u1').match;
+  const bots = g.m.players.map((p, s) => s).filter(s => g.m.players[s].isBot);
+  // One bot is out with a low total, the other is still playing with more points.
+  g.m.players[bots[0]].out = true; g.m.players[bots[0]].total = 5; g.m.hands[bots[0]] = [];
+  g.m.players[bots[1]].total = 15;
+  w.join('u3'); w.rooms.joinOpen('u3');
+  assert.equal(w.rooms.roomOf('u3'), w.rooms.roomOf('u1'));
+  assert.equal(w.last('u3').game.mySeat, bots[1]);
+  assert.ok(w.last('u3').game.myHand.length > 0);
+});
+
+test('open: when every bot is out, a newcomer gets a fresh table instead of waiting', () => {
+  const w = world();
+  w.join('u1'); w.rooms.joinOpen('u1');
+  w.join('u2'); w.rooms.joinOpen('u2');
+  const g = w.rooms.roomOf('u1').match;
+  g.m.players.forEach((p, s) => { if (p.isBot) { p.out = true; p.total = 20; g.m.hands[s] = []; } });
+  w.join('u3'); w.rooms.joinOpen('u3');
+  assert.notEqual(w.rooms.roomOf('u3'), w.rooms.roomOf('u1'));
+  const s = w.last('u3');
+  assert.equal(s.game.phase, 'playing');
+  assert.equal(s.game.myHand.length, 13);
+  assert.equal(s.game.players[s.game.mySeat].out, false);
+});
+
 test('open: a fifth player opens a second table', () => {
   const w = world();
   for (const id of ['u1', 'u2', 'u3', 'u4', 'u5']) { w.join(id); w.rooms.joinOpen(id); }
