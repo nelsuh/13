@@ -79,7 +79,7 @@ test('the api needs a real Usion token', async () => {
     assert.equal((await s.call('GET', '/api/reminder')).status, 401);
     const r = await s.call('GET', '/api/reminder', 'u1');
     assert.equal(r.status, 200);
-    assert.deepEqual(r.data, { configured: true, decided: false, enabled: false, daily: false, events: [], lead_ms: 120000 });
+    assert.deepEqual(r.data, { configured: true, decided: false, enabled: false, daily: false, events: [], lead_ms: 180000 });
   } finally { await s.close(); }
 });
 
@@ -316,7 +316,7 @@ test('a complete tournament records its champion on the server exactly once', as
   } finally { await s.close(); }
 });
 
-test('registered players get one push when check-in opens, unless they turned it off', async () => {
+test('registered players get one push three minutes before the start, unless they turned it off', async () => {
   const s = await setup();
   try {
     const startsAt = s.clock + 60 * MIN;
@@ -337,17 +337,17 @@ test('registered players get one push when check-in opens, unless they turned it
 
     assert.deepEqual((await s.call('GET', '/api/reminder', 'alice')).data.events, [startsAt]);
 
-    s.setClock(startsAt - 2 * MIN - 1000);
+    s.setClock(startsAt - 3 * MIN - 1000);
     await s.app.runDue();
-    assert.equal(s.pushes.length, 0, 'nothing before check-in opens');
+    assert.equal(s.pushes.length, 0, 'nothing before 18:57');
 
-    s.setClock(startsAt - 2 * MIN + 5000);
+    s.setClock(startsAt - 3 * MIN + 5000);
     await s.app.runDue();
     await s.app.runDue();
     assert.deepEqual(s.pushes.map(p => p.body.user_id).sort(), ['alice', 'bob', 'carol']);
     const a = s.pushes.find(p => p.body.user_id === 'alice'), b = s.pushes.find(p => p.body.user_id === 'bob');
-    assert.match(a.body.title, /2 минутын дараа/);
-    assert.match(b.body.title, /starts in 2 minutes/);
+    assert.match(a.body.title, /3 минутын дараа/);
+    assert.match(b.body.title, /starts in 3 minutes/);
     assert.equal(a.body.path, '/tournament');
     assert.equal(a.url, 'https://api.test/services/svc13/notify');
     assert.equal(a.sig, createHmac('sha256', SECRET).update(a.raw).digest('hex'), 'signed with the service secret');

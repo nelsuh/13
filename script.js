@@ -7763,7 +7763,7 @@ async function tourRemindSet(on) {
 }
 function tourRemindMinutes() {
   const ms = tourRemind.state && tourRemind.state.lead_ms;
-  return Math.max(1, Math.round((Number.isFinite(ms) ? ms : TOUR_SERVER_CHECKIN_MS) / 60000));
+  return Math.max(1, Math.round((Number.isFinite(ms) ? ms : 3 * 60 * 1000) / 60000));
 }
 function tourRemindClock() {
   return tourFmtClock((tour.startsAt || tourCurrentStart(tourNow())) - tourRemindMinutes() * 60000);

@@ -1,7 +1,7 @@
 // Usion platform calls made by the 13 server: who is this player (iframe token),
 // and a push to one player while the app is closed (signed with the service secret).
 import { createHmac } from 'node:crypto';
-import { TOUR_CHECKIN_MS } from './schedule.mjs';
+import { TOUR_REMIND_LEAD_MS } from './schedule.mjs';
 
 /** Verifies an iframe token server-side; never trust a playerId sent by the client. */
 export function createIdentity({ serviceId = '', apiUrl = 'https://mobile.mongolai.mn', fetcher = fetch, devMode = false } = {}) {
@@ -41,7 +41,7 @@ export function createNotifier({ serviceId = '', secret = '', apiUrl = 'https://
   const enabled = Boolean(serviceId && secret.length >= 16);
   return {
     enabled,
-    async send(userId, { locale = 'mn', leadMs = TOUR_CHECKIN_MS } = {}) {
+    async send(userId, { locale = 'mn', leadMs = TOUR_REMIND_LEAD_MS } = {}) {
       if (!enabled) throw new Error('NOTIFY_NOT_CONFIGURED');
       const text = (TEXT[locale] || TEXT.mn)(Math.round(leadMs / 60000));
       const body = JSON.stringify({ user_id: userId, title: text.title, body: text.body, path: '/tournament' });
