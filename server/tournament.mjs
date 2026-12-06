@@ -32,7 +32,7 @@ function entryAt(userId, pref, event, startsAt) {
   return { id: userId, n: '', a: null, ...(pref?.tournamentProfile || {}), ...(event?.profile || {}) };
 }
 
-export function createTournament(store) {
+export function createTournament(store, { rosterFreshMs = 15000 } = {}) {
   const tables = createTournamentTables(store.tables);
   const lock = new Map();
   let ticking = false;
@@ -132,34 +132,56 @@ export function createTournament(store) {
   }
 
   // Every phone on the tournament screen polls the view; near the start that is
-  // hundreds a minute, and the roster read takes seconds (2026-12-06: 3.8 s for
-  // 1086 standing rows). So the view gets the last roster at once and a refresh
-  // runs behind it when that is over ROSTER_FRESH_MS old or a registration
-  // changed; each player's own row is read fresh in view(). The draw itself
-  // reads the roster directly, never from here.
-  const rosterCache = new Map();   // startsAt → { at, value, promise, refreshing }
-  const ROSTER_FRESH_MS = 5000;
+  // hundreds a minute, and the full roster read is slow: the database hands out
+  // ~90 KB/s (2026-12-06: 3.8 s for 1086 standing rows, the query itself 2 ms).
+  // So the view gets the last roster at once; behind it, a refresh every
+  // rosterFreshMs (or after a registration) reads only the prefs changed since
+  // the last read (updatedAt, set by every pref write) plus tonight's event rows.
+  // The full read runs once per event per process. Each player's own row is
+  // read fresh in view(); the draw reads the roster directly, never from here.
+  const rosterCache = new Map();   // startsAt → { at, state, promise, refreshing }
+  async function loadRoster(startsAt, prev) {
+    const started = new Date();
+    let prefs;
+    const eventsP = store.eventRegistrations(startsAt);
+    if (prev) {
+      prefs = new Map(prev.prefs);
+      // 5 s of overlap: a write stamped just before the last read began.
+      for (const p of await store.standingChanges(new Date(prev.readAt.getTime() - 5000))) prefs.set(p._id, p);
+    } else {
+      prefs = new Map((await store.standingRegistrations(startsAt - DAILY_MS)).map(p => [p._id, p]));
+    }
+    const events = await eventsP;
+    return { prefs, readAt: started, value: buildRoster(startsAt, [...prefs.values()], events), ms: Date.now() - started.getTime(), full: !prev };
+  }
   function registeredPlayers(startsAt) {
     const hit = rosterCache.get(startsAt);
     if (!hit) {
-      const promise = readRegisteredPlayers(startsAt);
-      const entry = { at: Date.now(), value: null, promise, refreshing: false };
+      const entry = { at: Date.now(), state: null, promise: null, refreshing: false };
+      entry.promise = loadRoster(startsAt, null).then(state => { entry.state = state; return state.value; });
       rosterCache.clear();
       rosterCache.set(startsAt, entry);
-      promise.then(v => { entry.value = v; }, () => { if (rosterCache.get(startsAt) === entry) rosterCache.delete(startsAt); });
-      return promise;
+      entry.promise.catch(() => { if (rosterCache.get(startsAt) === entry) rosterCache.delete(startsAt); });
+      return entry.promise;
     }
-    if (hit.value && Date.now() - hit.at >= ROSTER_FRESH_MS && !hit.refreshing) {
+    if (hit.state && Date.now() - hit.at >= rosterFreshMs && !hit.refreshing) {
       hit.refreshing = true;
       const started = Date.now();
-      readRegisteredPlayers(startsAt).then(v => { hit.value = v; hit.at = started; }, () => {})
-        .finally(() => { hit.refreshing = false; });
+      loadRoster(startsAt, hit.state).then(state => { hit.state = state; hit.at = started; },
+        e => console.error('tournament roster refresh', e.message)).finally(() => { hit.refreshing = false; });
     }
-    return hit.value ? Promise.resolve(hit.value) : hit.promise;
+    return hit.state ? Promise.resolve(hit.state.value) : hit.promise;
+  }
+  function rosterStats() {
+    const hit = [...rosterCache.values()][0];
+    return hit?.state ? { ok: true, age_ms: Date.now() - hit.at, n: hit.state.value.size, last_ms: hit.state.ms, last_full: hit.state.full } : null;
   }
   function rosterChanged(startsAt) { const hit = rosterCache.get(startsAt); if (hit) hit.at = 0; }
   async function readRegisteredPlayers(startsAt) {
     const [prefs, events] = await Promise.all([store.standingRegistrations(startsAt - DAILY_MS), store.eventRegistrations(startsAt)]);
+    return buildRoster(startsAt, prefs, events);
+  }
+  function buildRoster(startsAt, prefs, events) {
     const entries = new Map();
     for (const p of prefs) if (standingAt(p, startsAt)) entries.set(p._id, entryAt(p._id, p, null, startsAt));
     for (const e of events) {
@@ -225,5 +247,5 @@ export function createTournament(store) {
     } finally { ticking = false; }
   }
 
-  return { request, tick };
+  return { request, tick, rosterStats };
 }

@@ -24,6 +24,7 @@ export function memoryStore() {
     async getPref(userId) { return prefs.get(userId) || null; },
     async standingRegistrations(since = 0) { return [...prefs.values()].filter(p => (p.daily || p.tournamentDaily) && (p.dailySeen ?? 0) >= since); },
     async eventRegistrations(startsAt) { return [...events.values()].filter(e => e.startsAt === startsAt); },
+    async standingChanges(since) { return [...prefs.values()].filter(p => p.updatedAt > since); },
     async getEvent(userId, startsAt) { return events.get(`${startsAt}:${userId}`) || null; },
     async setPref(userId, patch) {
       const next = { ...(prefs.get(userId) || {}), ...patch, _id: userId, updatedAt: new Date() };
@@ -160,6 +161,7 @@ export async function mongoStore(uri, dbName = 't13') {
   await events.createIndex({ startsAt: 1 });
   await prefs.createIndex({ daily: 1, enabled: 1 });
   await prefs.createIndex({ dailySeen: 1 });
+  await prefs.createIndex({ updatedAt: 1 });
   await tables.createIndex({ startsAt: 1 });
   await tables.createIndex({ nextAt: 1 });
   return {
@@ -175,6 +177,11 @@ export async function mongoStore(uri, dbName = 't13') {
     },
     async eventRegistrations(startsAt) {
       return events.find({ startsAt }, { projection: { userId: 1, enrolled: 1, profile: 1 } }).toArray();
+    },
+    // Every pref write sets updatedAt: the prefs changed since a roster read.
+    async standingChanges(since) {
+      return prefs.find({ updatedAt: { $gt: since } },
+        { projection: { daily: 1, dailySeen: 1, tournamentDaily: 1, tournamentProfile: 1, tournamentMisses: 1 } }).toArray();
     },
     async getEvent(userId, startsAt) { return events.findOne({ _id: `${startsAt}:${userId}` }); },
     async setPref(userId, patch) {

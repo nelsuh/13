@@ -56,7 +56,7 @@ test('serves the game, and nothing but the game', async () => {
     assert.equal((await s.call('GET', '/healthz')).data.ok, true);
     assert.equal((await s.call('GET', '/health')).data.ok, true, 'the game host checks /health');
     const db = (await s.call('GET', '/health')).data.db;
-    assert.equal(db.ping.ok && db.standing.ok && db.tonight.ok, true, 'health says the database answers the tournament reads');
+    assert.equal(db.ping.ok, true, 'health says the database answers');
   } finally { await s.close(); }
 });
 
@@ -245,6 +245,32 @@ test('«every evening» is dropped after three draws in a row without checking i
     const view = (await s.call('GET', url + '?startsAt=' + fourth, 'skips')).data;
     assert.equal(view.daily, false, 'their screen offers «every evening» again');
   } finally { await s.close(); }
+});
+
+test('the roster is read in full once, then only the prefs that changed', async () => {
+  const { memoryStore } = await import('./store.mjs');
+  const { createTournament } = await import('./tournament.mjs');
+  const store = memoryStore(), calls = { full: 0, changes: 0 };
+  const full = store.standingRegistrations.bind(store), changes = store.standingChanges.bind(store);
+  store.standingRegistrations = (...a) => { calls.full++; return full(...a); };
+  store.standingChanges = (...a) => { calls.changes++; return changes(...a); };
+  const t = createTournament(store, { rosterFreshMs: 0 });
+  const start = Date.UTC(2026, 11, 8, 11), url = '/api/tournament/v3', now = start - 10 * MIN;
+  const reg = (id, kind) => t.request(url + '/registration', 'POST', id, new URLSearchParams(), { startsAt: start, kind, n: id }, now);
+  const roster = async id => (await t.request(url, 'GET', id, new URLSearchParams('startsAt=' + start), {}, now))[1].registered.map(p => p.id).sort().join();
+  const settle = () => new Promise(r => setTimeout(r, 20));
+  await reg('a', 'daily');
+  assert.equal(await roster('viewer'), 'a');
+  // Written straight to the store, as another instance would: no invalidation here.
+  await store.setTournamentStanding('b', { daily: true, dailySeen: now, tournamentProfile: { n: 'b' },
+    tournamentDaily: { active: true, effectiveAt: start, previous: false } }, now);
+  await roster('viewer'); await settle();
+  assert.equal(await roster('viewer'), 'a,b', 'a changed pref reaches the roster');
+  await store.setTournamentStanding('b', { daily: false, tournamentDaily: { active: false, effectiveAt: start, previous: false } }, now + 1);
+  await roster('viewer'); await settle();
+  assert.equal(await roster('viewer'), 'a', 'a stopped standing row leaves it');
+  assert.equal(calls.full, 1, 'one full read for the event');
+  assert.ok(calls.changes >= 2, 'refreshes read only the changes');
 });
 
 test('a complete tournament records its champion on the server exactly once', async () => {

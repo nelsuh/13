@@ -120,12 +120,8 @@ export function createApp({ store, identity, notifier, leadMs = TOUR_CHECKIN_MS,
         return { ok: true, ms: Date.now() - t0, ...(Array.isArray(v) ? { n: v.length } : {}) };
       } catch (e) { return { ok: false, ms: Date.now() - t0, error: String(e?.message || e).slice(0, 120) }; }
     };
-    const startsAt = tourCurrentStart(now());
-    return {
-      ping: await timed(() => store.ping()),
-      standing: await timed(() => store.standingRegistrations(startsAt - 7 * DAY)),
-      tonight: await timed(() => store.eventRegistrations(startsAt)),
-    };
+    // No roster reads here: they cost ~4 s of the database's bandwidth each.
+    return { ping: await timed(() => store.ping()), roster: tournament.rosterStats() };
   }
 
   async function handle(req, res) {
