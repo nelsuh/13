@@ -208,7 +208,11 @@ async function main() {
   if (store.kind === 'memory' && env.NODE_ENV === 'production') console.warn('MONGODB_URI is not set: reminder sign-ups are lost on every restart.');
   setInterval(() => app.runDue().catch(e => console.error('reminder tick', e.message)), 15000);
   setInterval(() => app.runTournament().catch(e => console.error('tournament tick', e.message)), 1000);
-  setInterval(() => app.prune().catch(() => {}), 6 * 60 * 60 * 1000);
+  // Also a minute after start: every release restarts the container, which kept
+  // the 6-hour timer from ever firing (2026-12-06: 1173 rows over 3 days old).
+  const prune = () => app.prune().catch(e => console.error('prune', e.message));
+  setTimeout(prune, 60 * 1000);
+  setInterval(prune, 6 * 60 * 60 * 1000);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
