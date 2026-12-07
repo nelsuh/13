@@ -54,7 +54,21 @@ export function createTournament(store, { rosterFreshMs = 15000 } = {}) {
     return next.finally(() => { if (lock.get(userId) === next) lock.delete(userId); });
   }
 
-  async function getBracket(startsAt, now, registrations) {
+  // Every phone on the tournament screen asks at once, hardest at the draw
+  // (19:00:03). Built per request, each one read the whole roster and tried the
+  // draw itself: 2026-12-07's draw ran the container out of memory twice.
+  // Requests that arrive while a build runs share it, so one runs at a time.
+  const bracketBuilds = new Map();   // startsAt → promise
+  function getBracket(startsAt, now) {
+    let build = bracketBuilds.get(startsAt);
+    if (!build) {
+      build = buildBracket(startsAt, now).finally(() => { if (bracketBuilds.get(startsAt) === build) bracketBuilds.delete(startsAt); });
+      bracketBuilds.set(startsAt, build);
+    }
+    return build;
+  }
+
+  async function buildBracket(startsAt, now) {
     const opensAt = startsAt + DRAW_DELAY_MS;
     let frozen = null;
     if (now >= opensAt) {
@@ -206,7 +220,7 @@ export function createTournament(store, { rosterFreshMs = 15000 } = {}) {
   async function view(userId, startsAt, now) {
     const registrations = registeredPlayers(startsAt);
     let [bracket, entries, me, event] = await Promise.all([
-      getBracket(startsAt, now, registrations), registrations, store.getPref(userId), store.getEvent(userId, startsAt),
+      getBracket(startsAt, now), registrations, store.getPref(userId), store.getEvent(userId, startsAt),
     ]);
     entries = new Map(entries);   // the roster read is shared between requests: never change it
     // The asking player's own row, fresh: the shared roster may predate their tap.

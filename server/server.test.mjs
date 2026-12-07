@@ -299,6 +299,27 @@ test('the roster is read in full once, then only the prefs that changed', async 
   assert.ok(calls.changes >= 2, 'refreshes read only the changes');
 });
 
+test('everyone asking at the draw shares one roster read and one draw', async () => {
+  const { memoryStore } = await import('./store.mjs');
+  const { createTournament } = await import('./tournament.mjs');
+  const store = memoryStore(), calls = { full: 0, draw: 0 };
+  const full = store.standingRegistrations.bind(store), draw = store.finalizeTournament.bind(store);
+  store.standingRegistrations = (...a) => { calls.full++; return full(...a); };
+  store.finalizeTournament = (...a) => { calls.draw++; return draw(...a); };
+  const t = createTournament(store);
+  const start = Date.UTC(2026, 11, 9, 11), url = '/api/tournament/v3', q = new URLSearchParams('startsAt=' + start);
+  for (const id of ['a', 'b']) {
+    await t.request(url + '/registration', 'POST', id, new URLSearchParams(), { startsAt: start, kind: 'today', n: id }, start - 10 * MIN);
+    await t.request(url, 'POST', id, new URLSearchParams(), { startsAt: start, n: id }, start - MIN);
+  }
+  const before = calls.full;
+  const views = await Promise.all(Array.from({ length: 50 }, (_, i) => t.request(url, 'GET', 'v' + i, q, {}, start + 3000)));
+  assert.ok(views.every(([status, body]) => status === 200 && body.players?.length === 2));
+  assert.equal(calls.draw, 1, 'one draw attempt for 50 phones');
+  // The shared roster, the draw and the miss count: three reads, not one per phone.
+  assert.ok(calls.full - before <= 3, `roster read ${calls.full - before} times for 50 phones`);
+});
+
 test('a complete tournament records its champion on the server exactly once', async () => {
   const s = await setup();
   const start = Date.UTC(2026, 11, 3, 11), url = '/api/tournament/v3';

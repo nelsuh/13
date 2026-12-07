@@ -5434,6 +5434,12 @@ const TOUR_SERVER_DRAW_FROM = Date.UTC(2026, 11, 3);
 const TOUR_SERVER_CHECKIN_MS = 2 * 60 * 1000;
 const TOUR_SERVER_CHECKIN_LATE_MS = 1500; // leave room for the request to reach the server
 const TOUR_SERVER_DRAW_DELAY_MS = 3000; // matches server/tournament.mjs
+// 2-4 s, fixed per player from the id (not Math.random: the tests seed it for the deals).
+function tourServerReadMs() {
+  let h = 0;
+  for (const ch of String(myId || "")) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return 2000 + h % 2000;
+}
 function tourUsesServerDraw(startsAt) { return startsAt >= TOUR_SERVER_DRAW_FROM && startsAt === tourStartOn(startsAt); }
 // Keep clients still running the previous build out of the new games' state.
 function tourGamePrefix(startsAt) { return (tourUsesServerDraw(startsAt) ? "t13.v2." : TOUR_PREFIX) + startsAt; }
@@ -5886,7 +5892,9 @@ function tourServerTick() {
     tour.checkinOpened = at;
     if (!visible) { openTournament(); return; }
   }
-  if (now - tour.attendanceAt < 1000) return;
+  // Waiting on the draw, every phone used to ask once a second, all at 19:00:03:
+  // 2-4 s each, spread per phone, so the asks don't land on the server together.
+  if (now - tour.attendanceAt < tourServerReadMs()) return;
   const rosterNeeded = tour.startsAt !== at || tour.rosterReadAt < at - TOUR_REG_GUARD_MS &&
     (now >= at - TOUR_REG_GUARD_MS || now - tour.rosterReadAt >= TOUR_POLL_MS);
   if (rosterNeeded || (visible && now >= at + TOUR_SERVER_DRAW_DELAY_MS && (!tour.draw || tour.draw.phase === "allocating"))) {
