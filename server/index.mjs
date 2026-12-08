@@ -34,6 +34,8 @@ const STATIC = {
   '/script.js': ['script.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
 };
+// Card sounds (script.js SFX_FILES).
+for (const f of ['place-1', 'place-2', 'place-3', 'place-4', 'slide-1', 'slide-2', 'slide-3', 'sweep-1', 'sweep-2', 'deal']) STATIC[`/assets/sfx/${f}.mp3`] = [`assets/sfx/${f}.mp3`, 'audio/mpeg'];
 const DAY = 24 * 60 * 60 * 1000;
 
 export function createApp({ store, identity, notifier, leadMs = TOUR_REMIND_LEAD_MS, spreadMs = TOUR_REMIND_SPREAD_MS,

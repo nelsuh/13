@@ -51,6 +51,7 @@ test('serves the game, and nothing but the game', async () => {
     assert.equal(page.status, 200);
     assert.match(await page.text(), /usion-sdk\.js/);
     assert.equal((await fetch(s.base + '/script.js?v=85')).status, 200);
+    for (const f of ['place-1', 'slide-3', 'sweep-2', 'deal']) assert.equal((await fetch(s.base + `/assets/sfx/${f}.mp3`)).status, 200, f);
     for (const p of ['/server/index.mjs', '/package.json', '/.git/config', '/test/run_all.cjs', '/../AGENTS.md', '/.env'])
       assert.equal((await fetch(s.base + p)).status, 404, p);
     assert.equal((await s.call('GET', '/healthz')).data.ok, true);

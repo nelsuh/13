@@ -813,7 +813,11 @@ function renderMyPlayer(watchedId) {
   markVoiceAvatar(meAvatarEl, online ? roomPlayerIds[mySeat] : null, p.isBot);
 }
 // ── Sound ────────────────────────────────────────────────
-// Synthesized with WebAudio: no files to ship, cache or whitelist. There is no
+// WebAudio. The card itself (pick, slap, sweep, shuffle) is a recording:
+// assets/sfx/*.mp3 from Kenney's Casino Audio (CC0, assets/sfx/LICENSE-kenney.txt;
+// MP3 because iOS has no OGG), whitelisted in server/index.mjs. Until a file
+// has loaded, or if it never does, the synthesized version below plays instead.
+// The musical cues (your turn, timer, win, lose) stay synthesized. There is no
 // mute button (platform rule): sound follows the phone's volume, and the
 // "ambient" audio session makes the iPhone silent switch mute it too.
 //
@@ -837,6 +841,7 @@ function sfxUnlock() {
       sfxNoise = sfxCtx.createBuffer(1, len, sfxCtx.sampleRate);
       const d = sfxNoise.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      sfxLoad();
     }
     if (sfxCtx.state === "suspended") sfxCtx.resume();
   } catch (_) {}
@@ -844,6 +849,36 @@ function sfxUnlock() {
 // Browsers only let audio start from a tap; the first one opens the context.
 ["pointerdown", "touchend", "keydown"].forEach(ev =>
   window.addEventListener && window.addEventListener(ev, sfxUnlock, { capture: true, passive: true }));
+// Recorded card sounds: name → variant count.
+const SFX_FILES = { place: 4, slide: 3, sweep: 2, deal: 1 };
+const sfxBuf = {};
+function sfxLoad() {
+  Object.keys(SFX_FILES).forEach(name => {
+    const k = SFX_FILES[name];
+    for (let i = 1; i <= k; i++) {
+      const file = k === 1 ? name : name + "-" + i;
+      fetch("assets/sfx/" + file + ".mp3")
+        .then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+        // Older Safari only has the callback form of decodeAudioData.
+        .then(data => new Promise((ok, fail) => { const p = sfxCtx.decodeAudioData(data, ok, fail); if (p && p.then) p.then(ok, fail); }))
+        .then(b => { (sfxBuf[name] = sfxBuf[name] || []).push(b); })
+        .catch(() => {});
+    }
+  });
+}
+// One recorded sound, a random variant, pitch nudged so repeats are not identical.
+// Returns false when nothing is loaded yet, so the caller can synthesize instead.
+function sfxSample(name, at, vol, rate) {
+  const list = sfxBuf[name];
+  if (!list || !list.length) return false;
+  const c = sfxCtx, s = c.createBufferSource(), g = c.createGain();
+  s.buffer = list[Math.floor(Math.random() * list.length)];
+  s.playbackRate.value = (rate || 1) * (0.95 + Math.random() * 0.1);
+  g.gain.value = vol;
+  s.connect(g); g.connect(sfxOut);
+  s.start(c.currentTime + at);
+  return true;
+}
 function sfxReady() {
   return !!sfxCtx && sfxCtx.state === "running" && !(typeof document !== "undefined" && document.hidden);
 }
@@ -875,13 +910,17 @@ function sfxHiss(at, dur, vol, freq, q, freqTo) {
   s.start(t0, Math.random() * 0.3); s.stop(t0 + dur + 0.02);
 }
 const SFX = {
-  select() { sfxHiss(0, 0.035, 0.18, 3800, 2.5); },
+  select() { if (!sfxSample("slide", 0, 0.35, 1.15)) sfxHiss(0, 0.035, 0.18, 3800, 2.5); },
   card(combo, mine) {
     const n = (combo && combo.len) || 1;
     const v = mine ? 0.55 : 0.42;
     // one slap per card, fanned a few ms apart, so a five-card hand sounds bigger
-    for (let i = 0; i < n; i++) sfxHiss(i * 0.028, 0.09, v * (i ? 0.7 : 1), 1500 + i * 180, 0.9);
-    sfxTone(150, 0, 0.08, mine ? 0.32 : 0.24, "sine", 70);
+    if (sfxSample("place", 0, mine ? 1 : 0.8)) {
+      for (let i = 1; i < Math.min(n, 5); i++) sfxSample("place", i * 0.045, (mine ? 1 : 0.8) * 0.55);
+    } else {
+      for (let i = 0; i < n; i++) sfxHiss(i * 0.028, 0.09, v * (i ? 0.7 : 1), 1500 + i * 180, 0.9);
+      sfxTone(150, 0, 0.08, mine ? 0.32 : 0.24, "sine", 70);
+    }
     const type = combo && combo.type;
     // the heavy hitters get a low boom under the slap
     if (type === "four" || type === "fourplus" || type === "sflush") {
@@ -895,13 +934,14 @@ const SFX = {
     sfxTone(330, 0, 0.07, 0.16, "triangle", 300);
     sfxTone(260, 0.09, 0.09, 0.14, "triangle", 220);
   },
-  clear() { sfxHiss(0, 0.28, 0.22, 600, 0.8, 2600); },
+  clear() { if (!sfxSample("sweep", 0, 0.5)) sfxHiss(0, 0.28, 0.22, 600, 0.8, 2600); },
   yourTurn() {
     sfxTone(659, 0, 0.16, 0.16, "sine");
     sfxTone(880, 0.1, 0.28, 0.18, "sine");
   },
   tick(last) { sfxTone(last ? 1320 : 1100, 0, 0.05, 0.12, "square"); },
   deal() {
+    if (sfxSample("deal", 0, 0.6)) return;
     for (let i = 0; i < 10; i++) sfxHiss(i * 0.045, 0.05, 0.22, 2200 + (i % 3) * 400, 1.4);
   },
   winHand() { [523, 659, 784, 1047].forEach((f, i) => sfxTone(f, 0.18 + i * 0.09, 0.3, 0.17, "triangle")); },
