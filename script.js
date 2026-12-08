@@ -804,13 +804,160 @@ function renderMyPlayer(watchedId) {
   paintAvatar(meAvatarEl, p.name, p.avatar, p.isBot);
   markVoiceAvatar(meAvatarEl, online ? roomPlayerIds[mySeat] : null, p.isBot);
 }
+// ── Sound ────────────────────────────────────────────────
+// Synthesized with WebAudio: no files to ship, cache or whitelist. There is no
+// mute button (platform rule): sound follows the phone's volume, and the
+// "ambient" audio session makes the iPhone silent switch mute it too.
+//
+// Sounds come from WATCHING the state at render time rather than from the move
+// code, because a move reaches the table four different ways (local engine,
+// turn-log replay, the 13 server, the tournament server). A replay only moves
+// the baseline, so a reconnect never plays back the whole hand.
+const SFX_VOLUME = 0.55;
+let sfxCtx = null, sfxOut = null, sfxNoise = null, sfxSeen = null;
+function sfxUnlock() {
+  try {
+    if (!sfxCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      try { if (navigator.audioSession) navigator.audioSession.type = "ambient"; } catch (_) {}
+      sfxCtx = new AC();
+      sfxOut = sfxCtx.createGain();
+      sfxOut.gain.value = SFX_VOLUME;
+      sfxOut.connect(sfxCtx.destination);
+      const len = Math.floor(sfxCtx.sampleRate * 0.5);
+      sfxNoise = sfxCtx.createBuffer(1, len, sfxCtx.sampleRate);
+      const d = sfxNoise.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (sfxCtx.state === "suspended") sfxCtx.resume();
+  } catch (_) {}
+}
+// Browsers only let audio start from a tap; the first one opens the context.
+["pointerdown", "touchend", "keydown"].forEach(ev =>
+  window.addEventListener && window.addEventListener(ev, sfxUnlock, { capture: true, passive: true }));
+function sfxReady() {
+  return !!sfxCtx && sfxCtx.state === "running" && !(typeof document !== "undefined" && document.hidden);
+}
+// One enveloped oscillator note.
+function sfxTone(freq, at, dur, vol, type, glideTo) {
+  const c = sfxCtx, t0 = c.currentTime + at;
+  const o = c.createOscillator(), g = c.createGain();
+  o.type = type || "sine";
+  o.frequency.setValueAtTime(freq, t0);
+  if (glideTo) o.frequency.exponentialRampToValueAtTime(glideTo, t0 + dur);
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(vol, t0 + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  o.connect(g); g.connect(sfxOut);
+  o.start(t0); o.stop(t0 + dur + 0.02);
+}
+// A filtered noise burst — a card hitting felt, a swish.
+function sfxHiss(at, dur, vol, freq, q, freqTo) {
+  const c = sfxCtx, t0 = c.currentTime + at;
+  const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+  s.buffer = sfxNoise;
+  f.type = "bandpass"; f.Q.value = q || 1;
+  f.frequency.setValueAtTime(freq, t0);
+  if (freqTo) f.frequency.exponentialRampToValueAtTime(freqTo, t0 + dur);
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(vol, t0 + 0.006);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  s.connect(f); f.connect(g); g.connect(sfxOut);
+  s.start(t0, Math.random() * 0.3); s.stop(t0 + dur + 0.02);
+}
+const SFX = {
+  select() { sfxHiss(0, 0.035, 0.18, 3800, 2.5); },
+  card(combo, mine) {
+    const n = (combo && combo.len) || 1;
+    const v = mine ? 0.55 : 0.42;
+    // one slap per card, fanned a few ms apart, so a five-card hand sounds bigger
+    for (let i = 0; i < n; i++) sfxHiss(i * 0.028, 0.09, v * (i ? 0.7 : 1), 1500 + i * 180, 0.9);
+    sfxTone(150, 0, 0.08, mine ? 0.32 : 0.24, "sine", 70);
+    const type = combo && combo.type;
+    // the heavy hitters get a low boom under the slap
+    if (type === "four" || type === "fourplus" || type === "sflush") {
+      sfxTone(98, 0.05, 0.45, 0.4, "triangle", 49);
+      sfxTone(196, 0.05, 0.3, 0.12, "sine", 98);
+    } else if (n === 1 && combo.cards[0] && combo.cards[0].r === 15) {
+      sfxTone(880, 0.02, 0.16, 0.08, "triangle");   // a single 2 rings a little
+    }
+  },
+  pass() {
+    sfxTone(330, 0, 0.07, 0.16, "triangle", 300);
+    sfxTone(260, 0.09, 0.09, 0.14, "triangle", 220);
+  },
+  clear() { sfxHiss(0, 0.28, 0.22, 600, 0.8, 2600); },
+  yourTurn() {
+    sfxTone(659, 0, 0.16, 0.16, "sine");
+    sfxTone(880, 0.1, 0.28, 0.18, "sine");
+  },
+  tick(last) { sfxTone(last ? 1320 : 1100, 0, 0.05, 0.12, "square"); },
+  deal() {
+    for (let i = 0; i < 10; i++) sfxHiss(i * 0.045, 0.05, 0.22, 2200 + (i % 3) * 400, 1.4);
+  },
+  winHand() { [523, 659, 784, 1047].forEach((f, i) => sfxTone(f, 0.18 + i * 0.09, 0.3, 0.17, "triangle")); },
+  loseHand() { sfxTone(392, 0.18, 0.22, 0.13, "triangle"); sfxTone(311, 0.36, 0.38, 0.13, "triangle"); },
+  champion() {
+    [523, 659, 784].forEach((f, i) => sfxTone(f, i * 0.12, 0.22, 0.17, "triangle"));
+    [1047, 1319, 1568].forEach(f => sfxTone(f, 0.38, 0.9, 0.1, "triangle"));
+    sfxTone(262, 0.38, 0.9, 0.16, "sine");
+  },
+  gameLost() { [392, 349, 311, 262].forEach((f, i) => sfxTone(f, i * 0.17, 0.32, 0.13, "triangle")); },
+};
+function sfx(name, ...args) {
+  if (!sfxReady() || !SFX[name]) return;
+  try { SFX[name](...args); } catch (_) {}
+}
+// Compare this render's table with the last one and play what changed.
+function sfxObserve() {
+  const plays = trickPlays.length;
+  const last = plays ? trickPlays[plays - 1] : null;
+  const kinds = {};
+  Object.keys(lastAction).forEach(k => { if (lastAction[k]) kinds[k] = lastAction[k].kind; });
+  const now = {
+    deal: srvMode ? "s" + srvHandNo : "l" + dealEpoch,
+    seat: mySeat,
+    plays,
+    lastSig: last ? last.seat + ":" + last.combo.cards.map(cardKey).join(",") : "",
+    kinds,
+    win: Object.keys(kinds).find(k => kinds[k] === "win"),
+    turn,
+    myTurn: dealActive && turn === mySeat,
+    active: dealActive,
+  };
+  const prev = sfxSeen;
+  sfxSeen = now;
+  if (!prev || replayingSync || !sfxReady()) return;
+  if (prev.seat !== now.seat) return;   // just sat down / swapped seats: nothing "happened"
+  if (now.deal !== prev.deal) {
+    if (now.active) sfx("deal");
+    if (now.myTurn) setTimeout(() => sfx("yourTurn"), 500);
+    return;
+  }
+  if (prev.plays && (!now.plays || now.plays < prev.plays)) sfx("clear");
+  if (now.lastSig && now.lastSig !== prev.lastSig) sfx("card", last.combo, last.seat === mySeat);
+  // A pass is a fresh "pass" mark, or — for a seat passing a second time in the
+  // same trick, whose mark is already there — the turn leaving a seat that did
+  // not make the last play.
+  // The local engine draws a pass twice (mark, then turn moved): one sound.
+  else {
+    const marked = Object.keys(now.kinds).find(k => now.kinds[k] === "pass" && prev.kinds[k] !== "pass");
+    if (marked !== undefined) { now.passSeat = +marked; sfx("pass"); }
+    else if (now.active && prev.active && now.turn !== prev.turn && now.plays === prev.plays && now.plays > 0 &&
+      last.seat !== prev.turn && prev.passSeat !== prev.turn) sfx("pass");
+  }
+  if (now.win !== undefined && prev.win === undefined) sfx(+now.win === mySeat ? "winHand" : "loseHand");
+  else if (now.myTurn && !prev.myTurn) sfx("yourTurn");
+}
 function render() {
   syncVoiceButton();
   publishOpenTable();
   // Unseated (waiting for a seat at a full open table): there is no hand, no
   // opponents and no seat of our own to draw — only the chat button's state.
-  if (mySeat < 0 || !players[mySeat]) { updateChatButton(); return; }
+  if (mySeat < 0 || !players[mySeat]) { sfxSeen = null; updateChatButton(); return; }
   renderMyPlayer(); renderOpponents(); renderTable(); renderHand(); renderControls(); updateTimers(); renderMyScore(); updateChatButton();
+  sfxObserve();
 }
 function renderMyScore() { if (meScoreEl && players[mySeat]) meScoreEl.textContent = players[mySeat].total; }
 
@@ -866,6 +1013,7 @@ function resumeTurnTimer() {
   const tick = () => {
     turnLeft = Math.max(0, Math.ceil((turnDeadline - Date.now()) / 1000));
     updateTimers();
+    if (turn === mySeat && turnLeft > 0 && turnLeft <= 5) sfx("tick", turnLeft === 1);
     if (turnLeft <= 0) { stopTurnTimer(); onTurnTimeout(); }
   };
   turnTimer = setInterval(tick, 1000);
@@ -1157,6 +1305,7 @@ function toggleCard(card) {
   if (selected.has(key)) selected.delete(key);
   else if (selected.size >= 5) { toast(t("max5")); return; }   // never select/raise more than 5
   else selected.add(key);
+  sfx("select");
   renderHand(); renderControls();   // selection only — playing happens via the Play button
 }
 const HAND_DRAG_THRESHOLD = 8;
@@ -1738,7 +1887,9 @@ function showGameOver() {
       '<span class="sb-score">' + p.total + "</span>";
     sb.appendChild(row);
   });
-  document.getElementById("winnerOverlay").classList.add("show");
+  const winnerOverlay = document.getElementById("winnerOverlay");
+  if (champ >= 0 && !winnerOverlay.classList.contains("show")) sfx(champ === mySeat ? "champion" : "gameLost");
+  winnerOverlay.classList.add("show");
   if (tourCtx) { tourMatchOver(champ); return; }
   scheduleOpenRestart();
 }
