@@ -58,6 +58,15 @@ export function memoryStore() {
     async upcomingEvents(userId, now) {
       return [...events.values()].filter(e => e.userId === userId && e.startsAt > now && e.enrolled !== false).map(e => e.startsAt).sort((a, b) => a - b);
     },
+    /** How many reminders claimDue(now, leadMs) could still hand out. */
+    async countDue(now, leadMs) {
+      let n = 0;
+      for (const e of events.values()) {
+        if (e.startsAt - leadMs > now || e.startsAt <= now || e.enrolled === false) continue;
+        if ((e.status === 'pending' && e.retryAt <= now) || (e.status === 'sending' && e.claimedAt < now - CLAIM_STALE_MS)) n++;
+      }
+      return n;
+    },
     /** Atomically take the events whose reminder is due now. */
     async claimDue(now, leadMs, limit) {
       const out = [];
@@ -228,9 +237,13 @@ export async function mongoStore(uri, dbName = 't13') {
       const list = await events.find({ userId, startsAt: { $gt: now }, enrolled: { $ne: false } }, { projection: { startsAt: 1 } }).sort({ startsAt: 1 }).toArray();
       return list.map(e => e.startsAt);
     },
+    async countDue(now, leadMs) {
+      return events.countDocuments({ startsAt: { $gt: now, $lte: now + leadMs }, enrolled: { $ne: false },
+        $or: [{ status: 'pending', retryAt: { $lte: now } }, { status: 'sending', claimedAt: { $lt: now - CLAIM_STALE_MS } }] });
+    },
     async claimDue(now, leadMs, limit) {
       const out = [];
-      const window = { startsAt: { $gt: now, $lte: now + leadMs }, enrolled: { $ne: false } };
+      const window ={ startsAt: { $gt: now, $lte: now + leadMs }, enrolled: { $ne: false } };
       while (out.length < limit) {
         const e = await events.findOneAndUpdate(
           { ...window, $or: [{ status: 'pending', retryAt: { $lte: now } },

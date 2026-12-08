@@ -43,7 +43,7 @@ export function createNotifier({ serviceId = '', secret = '', apiUrl = 'https://
     enabled,
     async send(userId, { locale = 'mn', leadMs = TOUR_REMIND_LEAD_MS } = {}) {
       if (!enabled) throw new Error('NOTIFY_NOT_CONFIGURED');
-      const text = (TEXT[locale] || TEXT.mn)(Math.round(leadMs / 60000));
+      const text = (TEXT[locale] || TEXT.mn)(Math.max(1, Math.round(leadMs / 60000)));
       const body = JSON.stringify({ user_id: userId, title: text.title, body: text.body, path: '/tournament' });
       const response = await fetcher(`${apiUrl}/services/${encodeURIComponent(serviceId)}/notify`, {
         method: 'POST', headers: { 'Content-Type': 'application/json',

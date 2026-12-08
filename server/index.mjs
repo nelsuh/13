@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { createIdentity, createNotifier } from './usion.mjs';
 import { memoryStore, mongoStore } from './store.mjs';
 import { attachSockets } from './sockets.mjs';
-import { TOUR_CHECKIN_MS, TOUR_REMIND_LEAD_MS, tourCurrentStart } from './schedule.mjs';
+import { TOUR_CHECKIN_MS, TOUR_REMIND_LEAD_MS, TOUR_REMIND_SPREAD_MS, tourCurrentStart } from './schedule.mjs';
 import { createTournament, usesTournamentServer } from './tournament.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -36,7 +36,8 @@ const STATIC = {
 };
 const DAY = 24 * 60 * 60 * 1000;
 
-export function createApp({ store, identity, notifier, leadMs = TOUR_REMIND_LEAD_MS, now = () => Date.now(), log = console } = {}) {
+export function createApp({ store, identity, notifier, leadMs = TOUR_REMIND_LEAD_MS, spreadMs = TOUR_REMIND_SPREAD_MS,
+  tickMs = 15000, now = () => Date.now(), log = console } = {}) {
   const files = new Map();
   const tournament = createTournament(store);
   async function serveStatic(req, res, pathname) {
@@ -152,6 +153,12 @@ export function createApp({ store, identity, notifier, leadMs = TOUR_REMIND_LEAD
   // due. Each event is claimed atomically before sending, so a restart or a
   // second replica never pushes the same reminder twice. A failed push is
   // retried every minute until the event starts; after that it would be useless.
+  //
+  // The pushes go out in batches over spreadMs before the lead (18:51 → 18:57 for
+  // 19:00), not all at 18:57: every push opens the app, and 2000 phones opening it
+  // in the same few seconds is the load spike that took the server down at the
+  // draw. Each tick sends its share of what is left, so the last batch lands at
+  // the lead; from then on whatever remains (retries) goes out at once.
   let running = false;
   async function runDue() {
     if (running || !notifier.enabled) return { sent: 0 };
@@ -159,13 +166,19 @@ export function createApp({ store, identity, notifier, leadMs = TOUR_REMIND_LEAD
     let sent = 0;
     try {
       const t0 = now(), start = tourCurrentStart(t0);
-      if (start > t0 && start - leadMs <= t0) {
+      const ahead = leadMs + spreadMs;
+      if (start > t0 && start - ahead <= t0) {
         for (const id of await store.dailyUsers(t0)) await store.addEvent(id, start);
       }
-      for (;;) {
+      // This tick's share: what is left, divided over the ticks until the lead.
+      const untilLead = start - leadMs - t0;
+      let budget = start - ahead <= t0 && untilLead > tickMs
+        ? Math.ceil((await store.countDue(t0, ahead)) * tickMs / untilLead) : Infinity;
+      while (budget > 0) {
         const t = now();
-        const batch = await store.claimDue(t, leadMs, 8);
+        const batch = await store.claimDue(t, ahead, Math.min(8, budget));
         if (!batch.length) break;
+        budget -= batch.length;
         await Promise.all(batch.map(async (e) => {
           const p = await store.getPref(e.userId);
           // Every registered player is told to come in: since 2026-12-01 only the
@@ -173,7 +186,7 @@ export function createApp({ store, identity, notifier, leadMs = TOUR_REMIND_LEAD
           // somebody who turned the reminder off («Дараа» / «Унтраах»).
           if (p?.decided && !p.enabled) return store.finish(e._id, 'skipped');
           try {
-            await notifier.send(e.userId, { locale: p?.locale, leadMs });
+            await notifier.send(e.userId, { locale: p?.locale, leadMs: e.startsAt - now() });
             sent++;
             await store.finish(e._id, 'sent', { sentAt: now() });
           } catch (err) {
@@ -198,7 +211,8 @@ async function main() {
   const store = env.MONGODB_URI ? await mongoStore(env.MONGODB_URI, env.MONGODB_DB || 't13') : memoryStore();
   const identity = createIdentity({ serviceId, apiUrl, devMode: env.NODE_ENV !== 'production' });
   const notifier = createNotifier({ serviceId, secret, apiUrl });
-  const app = createApp({ store, identity, notifier, leadMs: Number(env.REMIND_LEAD_MS) || TOUR_REMIND_LEAD_MS });
+  const app = createApp({ store, identity, notifier, leadMs: Number(env.REMIND_LEAD_MS) || TOUR_REMIND_LEAD_MS,
+    spreadMs: env.REMIND_SPREAD_MS !== undefined ? Number(env.REMIND_SPREAD_MS) : TOUR_REMIND_SPREAD_MS });
   const port = Number(env.PORT) || 3000;
   const http = createServer(app.handle);
   // Live tables: the server deals, keeps every hand and runs the clock (sockets.mjs).

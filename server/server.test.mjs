@@ -12,7 +12,7 @@ const MIN = 60000;
 const SECRET = 'test-secret-0123456789';
 const { botLead, botFollow, cardWire, classify, wireCard } = createRequire(import.meta.url)('../rules.js');
 
-async function setup({ notify = true, failFirst = 0, store = memoryStore() } = {}) {
+async function setup({ notify = true, failFirst = 0, store = memoryStore(), spreadMs = 0 } = {}) {
   let clock = Date.parse('2026-11-19T12:00:00Z');
   const pushes = [];
   let failures = failFirst;
@@ -31,7 +31,7 @@ async function setup({ notify = true, failFirst = 0, store = memoryStore() } = {
   };
   const identity = createIdentity({ serviceId: 'svc13', apiUrl: 'https://api.test', fetcher });
   const notifier = createNotifier({ serviceId: 'svc13', secret: notify ? SECRET : '', apiUrl: 'https://api.test', fetcher });
-  const app = createApp({ store, identity, notifier, now: () => clock, log: { error() {}, warn() {} } });
+  const app = createApp({ store, identity, notifier, spreadMs, now: () => clock, log: { error() {}, warn() {} } });
   const server = createServer(app.handle);
   await new Promise(r => server.listen(0, r));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -461,5 +461,34 @@ test('«every evening» registrants are reminded for every event, while they kee
     s.setClock(later + 24 * 60 * MIN - 2 * MIN + 1000);
     await s.app.runDue();
     assert.equal(s.pushes.length, 3);
+  } finally { await s.close(); }
+});
+
+test('reminders go out in batches from 18:51 to 18:57, not all at once', async () => {
+  const s = await setup({ spreadMs: 6 * MIN });
+  try {
+    const start = Date.parse('2026-12-08T11:00:00Z');                                   // 19:00 Ulaanbaatar
+    s.setClock(start - 60 * MIN);
+    const N = 120;
+    for (let i = 0; i < N; i++) {
+      await s.call('PUT', '/api/reminder', 'p' + i, { enabled: true });
+      await s.call('POST', '/api/reminder/event', 'p' + i, { startsAt: start });
+    }
+    s.setClock(start - 9 * MIN - 1000);
+    await s.app.runDue();
+    assert.equal(s.pushes.length, 0, 'nothing before 18:51');
+    const perTick = [];
+    for (let t = start - 9 * MIN; t <= start - 3 * MIN; t += 15000) {
+      s.setClock(t);
+      const before = s.pushes.length;
+      await s.app.runDue();
+      perTick.push(s.pushes.length - before);
+    }
+    assert.equal(s.pushes.length, N, 'everyone by 18:57');
+    assert.equal(new Set(s.pushes.map(p => p.body.user_id)).size, N, 'never twice');
+    assert.ok(Math.max(...perTick) <= 8, 'a few per tick: ' + perTick.join(','));
+    assert.ok(perTick.filter(n => n > 0).length >= 20, 'spread over the window: ' + perTick.join(','));
+    assert.match(s.pushes[0].body.title, /9 минутын дараа/, 'the text says the real time left');
+    assert.match(s.pushes.at(-1).body.title, /3 минутын дараа/);
   } finally { await s.close(); }
 });
