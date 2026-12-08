@@ -183,6 +183,7 @@ const STR = {
     supBadAmount: "100₮-өөс дээш дүн оруулна уу",
     supNewTier: (tier) => "Шинэ цол: " + tier + "!",
     supPeekLine: "Хөгжүүлэгчийг дэмжигч 🤍",
+    supUnavail: "Энд одоогоор дэмжих боломжгүй байна. Usion аппаа шинэчлээд дахин оролдоорой.",
     supPeekProfile: "Профайл үзэх",
     supPeekClose: "Хаах",
     supTiers: [
@@ -450,6 +451,7 @@ const STR = {
     supBadAmount: "Enter at least 100₮",
     supNewTier: (tier) => "New rank: " + tier + "!",
     supPeekLine: "Supports the developer 🤍",
+    supUnavail: "Supporting isn't available here yet. Update the Usion app and try again.",
     supPeekProfile: "View profile",
     supPeekClose: "Close",
     supTiers: [
@@ -3985,10 +3987,17 @@ function canDonateHere() {
   try { return !!(window.Usion && Usion.wallet && typeof Usion.wallet.donate === "function" && Usion.wallet.canDonate()); }
   catch (_) { return false; }
 }
+// The sheet (ranks, top supporters) needs only a signed-in player; giving needs
+// the host's donation sheet. hostFeatures can arrive in a later INIT, so both
+// are checked again every few seconds.
+function canOpenSupport() { return canDonateHere() || !!tourAuthToken(); }
 function refreshDonate() {
   const btn = document.getElementById("donateBtn");
-  if (btn) btn.hidden = !canDonateHere();
+  if (btn) btn.hidden = !canOpenSupport();
+  const ov = document.getElementById("supportOverlay");
+  if (ov) ov.classList.toggle("no-donate", !canDonateHere());
 }
+setInterval(refreshDonate, 3000);
 function donateHearts(btn, n) {
   const box = btn && btn.querySelector(".donate-hearts");
   if (!box) return;
@@ -4039,7 +4048,8 @@ function supProfile() {
   return { n: me.n, a: me.a && /^https:\/\//.test(me.a) ? me.a : undefined };
 }
 function openSupport() {
-  if (!canDonateHere()) { refreshDonate(); return; }
+  refreshDonate();
+  if (!canOpenSupport()) return;
   const ov = document.getElementById("supportOverlay");
   if (!ov) return;
   hideMenu();
@@ -4072,7 +4082,7 @@ function supRender() {
   const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
   set("supTitle", t("supTitle")); set("supSub", t("supSub")); set("supBackLabel", t("supBack"));
   set("supGiveBtn", t("supGive")); set("supTiersTitle", t("supTiersTitle")); set("supTiersHint", t("supTiersHint"));
-  set("supShowLabel", t("supShow")); set("supTopTitle", t("supTopTitle")); set("supTopHint", t("supTopHint"));
+  set("supShowLabel", t("supShow")); set("supUnavail", t("supUnavail")); set("supTopTitle", t("supTopTitle")); set("supTopHint", t("supTopHint"));
   const custom = document.getElementById("supCustom");
   if (custom) custom.placeholder = t("supCustom");
 

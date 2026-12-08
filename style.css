@@ -1144,3 +1144,6 @@ body.spectating .skin-toggle, body.spectating .chat-toggle, body.spectating .voi
 .sup-peek-line { font-size: 13px; color: var(--text-dim); margin: 0 0 6px; }
 .sup-peek-go { margin-top: 2px; }
 .sup-peek .tour-secondary { margin-top: 4px; }
+.sup-unavail { display: none; font-size: 13px; line-height: 1.5; color: var(--text-dim); text-align: center; margin: 0; }
+#supportOverlay.no-donate .sup-unavail { display: block; }
+#supportOverlay.no-donate .sup-amounts, #supportOverlay.no-donate .sup-custom { display: none; }
