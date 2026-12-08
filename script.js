@@ -164,6 +164,35 @@ const STR = {
     donateAria: "Хөгжүүлэгчид кофе авч өгөх",
     donateThanks: "Баярлалаа! Кофе чинь хүрлээ ☕",
     donateFail: "Хандив илгээж чадсангүй",
+    supTitle: "Хөгжүүлэгчийг дэмжих",
+    supSub: "Таны дэмжлэг тоглоомыг улам сайжруулна. Баярлалаа! 🤍",
+    supBack: "Буцах",
+    supCustom: "Өөр дүн (₮)",
+    supGive: "Дэмжих",
+    supTiersTitle: "Цолууд",
+    supTiersHint: "Нийт дэмжлэгээр цол ахина.",
+    supShow: "Дэмжигчдийн жагсаалтад нэрээ харуулах",
+    supTopTitle: "🏆 Хамгийн их дэмжсэн хүмүүс",
+    supTopHint: "Нийт дэмжлэгээр. Баярлалаа! 🤍",
+    supTopEmpty: "Анхны дэмжигч нь та болоорой!",
+    supTopOff: "Жагсаалт одоогоор ачаалагдсангүй.",
+    supMeNone: "Та одоогоор дэмжээгүй байна",
+    supMeTotal: (n) => "Таны нийт дэмжлэг: " + n,
+    supMeNext: (n, tier) => tier + " цол хүртэл " + n,
+    supMeMax: "Хамгийн дээд цол! Баярлалаа 🙏",
+    supBadAmount: "100₮-өөс дээш дүн оруулна уу",
+    supNewTier: (tier) => "Шинэ цол: " + tier + "!",
+    supPeekLine: "Хөгжүүлэгчийг дэмжигч 🤍",
+    supPeekProfile: "Профайл үзэх",
+    supPeekClose: "Хаах",
+    supTiers: [
+      ["Дэмжигч", "тэмдэг нэрийн хажууд · Дэмжигчдийн жагсаалтад нэр"],
+      ["Идэвхтэй дэмжигч", "тэмдэг · Ногоон гэрэлтэх нэр"],
+      ["Их дэмжигч", "тэмдэг · Улбар гэрэлтэх нэр · Дулаан туяа"],
+      ["Алтан дэмжигч", "тэмдэг · Гялалзах алтан нэр · Алтан туяа"],
+      ["Эрхэм ивээн тэтгэгч", "тэмдэг · Оч гялалзах нэр · Очтой туяа"],
+      ["Домогт ивээн тэтгэгч", "тэмдэг · Солонгон нэр · Домогт туяа · Тусгай мэндчилгээ"],
+    ],
     inviteFail: "Урилга нээж чадсангүй",
     disconnectedPaused: "Холболт тасарлаа — түр зогссон…",
     dealFail: "Тараалт илгээж чадсангүй",
@@ -402,6 +431,35 @@ const STR = {
     donateAria: "Buy the developer a coffee",
     donateThanks: "Thank you! Your coffee arrived ☕",
     donateFail: "Could not send the donation",
+    supTitle: "Support the developer",
+    supSub: "Your support keeps the game getting better. Thank you! 🤍",
+    supBack: "Back",
+    supCustom: "Other amount (₮)",
+    supGive: "Support",
+    supTiersTitle: "Ranks",
+    supTiersHint: "Your rank rises with your total support.",
+    supShow: "Show my name on the supporter list",
+    supTopTitle: "🏆 Top supporters",
+    supTopHint: "By total support. Thank you! 🤍",
+    supTopEmpty: "Be the very first supporter!",
+    supTopOff: "Couldn't load the list right now.",
+    supMeNone: "You haven't supported yet",
+    supMeTotal: (n) => "Your total support: " + n,
+    supMeNext: (n, tier) => n + " to " + tier,
+    supMeMax: "The highest rank! Thank you 🙏",
+    supBadAmount: "Enter at least 100₮",
+    supNewTier: (tier) => "New rank: " + tier + "!",
+    supPeekLine: "Supports the developer 🤍",
+    supPeekProfile: "View profile",
+    supPeekClose: "Close",
+    supTiers: [
+      ["Supporter", "badge by your name · a place on the supporter list"],
+      ["Active supporter", "badge · glowing green name"],
+      ["Big supporter", "badge · glowing orange name · warm aura"],
+      ["Golden supporter", "badge · shimmering gold name · golden aura"],
+      ["Noble patron", "badge · sparkling name · sparkle aura"],
+      ["Legendary patron", "badge · rainbow name · legendary aura · special greeting"],
+    ],
     inviteFail: "Couldn't open the invite",
     disconnectedPaused: "Connection lost — paused…",
     dealFail: "Couldn't send the deal",
@@ -775,7 +833,8 @@ function canOpenPlayerProfile(id) {
   return typeof id === "string" && !!id.trim() && id !== myId && !/^(guest_|local-)/i.test(id) &&
     typeof window.Usion?.user?.openProfile === "function";
 }
-function openPlayerProfile(id) {
+function openPlayerProfile(id, name) {
+  if (supTierOf(id) >= 0) { supPeek(id, name); return; }
   if (canOpenPlayerProfile(id)) window.Usion.user.openProfile(id);
 }
 function playerProfileElement(className, id, name) {
@@ -786,7 +845,7 @@ function playerProfileElement(className, id, name) {
     el.type = "button";
     el.setAttribute("data-profile-id", id);
     el.setAttribute("aria-label", t("openProfile", name));
-    el.addEventListener("click", () => openPlayerProfile(id));
+    el.addEventListener("click", () => openPlayerProfile(id, name));
   }
   return el;
 }
@@ -809,6 +868,8 @@ function renderMyPlayer(watchedId) {
   setMeProfile(p && !p.isBot ? watchedId : null, p?.name);
   if (!p) return;
   meNameEl.textContent = shortName(p.name);
+  meNameEl.setAttribute("data-sup-id", p.isBot ? "" : (watchedId || myId || ""));
+  supDecorate(meNameEl);
   paintAvatar(meAvatarEl, p.name, p.avatar, p.isBot);
   markVoiceAvatar(meAvatarEl, online ? roomPlayerIds[mySeat] : null, p.isBot);
 }
@@ -1227,9 +1288,13 @@ function renderOpponents(profileIds = online ? roomPlayerIds : []) {
     const nameRow = document.createElement("span");
     nameRow.className = "opp-name";
     nameRow.innerHTML =
+        '<span class="sup-badge" aria-hidden="true"></span>' +
         '<span class="opp-pname">' + escapeHtml(shortName(p.name)) + "</span>" +
         '<span class="opp-score">' + p.total + "</span>";
     identity.appendChild(nameRow);
+    const pname = nameRow.querySelector(".opp-pname");
+    pname.setAttribute("data-sup-id", p.isBot ? "" : (profileIds[seat] || pid || ""));
+    supDecorate(pname);
     div.appendChild(identity);
     if (weak) {
       const net = document.createElement("div");
@@ -1244,6 +1309,7 @@ function renderOpponents(profileIds = online ? roomPlayerIds : []) {
     oppEl.appendChild(div);
     if (focused && identity.getAttribute("data-profile-id") === focused) identity.focus({ preventScroll: true });
   }
+  supWantRanks([...oppEl.querySelectorAll("[data-sup-id]")].map(el => el.getAttribute("data-sup-id")).concat(meNameEl.getAttribute("data-sup-id") || ""));
 }
 function renderTable() {
   tableComboEl.innerHTML = "";
@@ -3894,7 +3960,21 @@ async function menuInvite() {
   on("menuOnlineBtn", menuPlayOnline);
   on("menuBotsBtn", menuPlayBots);
   on("menuInviteBtn", menuInvite);
-  on("donateBtn", menuDonate);
+  on("donateBtn", openSupport);
+  on("supBackBtn", closeSupport);
+  on("supGiveBtn", function () {
+    const el = document.getElementById("supCustom");
+    const v = parseInt(String(el && el.value || "").replace(/[^0-9]/g, ""), 10);
+    if (!(v >= 100 && v <= 10000000)) { toast(t("supBadAmount")); return; }
+    supDonate(v);
+  });
+  const custom = document.getElementById("supCustom");
+  if (custom) custom.addEventListener("input", function () {
+    const digits = custom.value.replace(/[^0-9]/g, "").slice(0, 8);
+    custom.value = digits ? Number(digits).toLocaleString("en-US") : "";
+  });
+  const show = document.getElementById("supShow");
+  if (show) show.addEventListener("change", function () { supSetShow(show.checked); });
 })();
 
 // ── Buy-me-a-coffee ─────────────────────────────────────
@@ -3923,17 +4003,236 @@ function donateHearts(btn, n) {
     setTimeout(() => h.remove(), 1600 + i * 60);
   }
 }
-async function menuDonate() {
+// ── Supporters sheet ────────────────────────────────────
+// The coffee button opens our own sheet: a few amounts (or any amount) go to
+// Usions' donation sheet with that amount; what went through is reported to the
+// 13 server, which keeps each player's total for the ranks and the top list.
+//   GET  /api/supporters            → { top: [{id, n, a, total}], me: {total, show} }
+//   POST /api/supporters/donation   { amount, transactionId, n, a }
+//   PUT  /api/supporters/me         { show, n, a }
+const SUP_AMOUNTS = [1000, 5000, 10000, 20000];
+var SUP_TIERS = [   // [minimum total ₮, icon, css class]; names and perks in STR.supTiers
+  [100, "💙", "t1"], [1000, "⭐", "t2"], [5000, "🏅", "t3"],
+  [10000, "👑", "t4"], [25000, "💎", "t5"], [50000, "🦅", "t6"],
+];
+const sup = { data: null, loading: false, failed: false };
+function supMoney(n) { return Number(n || 0).toLocaleString("en-US") + "₮"; }
+function supTierIndex(total) {
+  let i = -1;
+  for (let k = 0; k < SUP_TIERS.length; k++) if (total >= SUP_TIERS[k][0]) i = k;
+  return i;
+}
+function supTierName(i) { return (t("supTiers")[i] || [""])[0]; }
+async function supCall(method, path, body) {
+  const token = tourAuthToken();
+  if (!token || typeof window.fetch !== "function") return null;
+  try {
+    const res = await window.fetch("/api/supporters" + (path || ""), { method,
+      headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json" },
+      signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined,
+      body: body ? JSON.stringify(body) : undefined });
+    return res.ok ? await res.json() : null;
+  } catch (_) { return null; }
+}
+function supProfile() {
+  const me = tourMe();
+  return { n: me.n, a: me.a && /^https:\/\//.test(me.a) ? me.a : undefined };
+}
+function openSupport() {
+  if (!canDonateHere()) { refreshDonate(); return; }
+  const ov = document.getElementById("supportOverlay");
+  if (!ov) return;
+  hideMenu();
+  ov.classList.add("show");
+  document.body.classList.add("sup-open");
+  const card = ov.querySelector(".sup-card");
+  if (card) card.scrollTop = 0;
+  supRender();
+  supLoad();
+}
+function closeSupport() {
+  const ov = document.getElementById("supportOverlay");
+  if (ov) ov.classList.remove("show");
+  document.body.classList.remove("sup-open");
+  showMenu();
+}
+async function supLoad() {
+  if (sup.loading) return;
+  sup.loading = true;
+  const data = await supCall("GET");
+  sup.loading = false;
+  if (data) { sup.data = data; sup.failed = false; supKeepMine(data); } else if (!sup.data) sup.failed = true;
+  supRender();
+}
+function supNameHtml(name, tier) {
+  const cls = tier >= 0 ? " sup-n-" + SUP_TIERS[tier][2] : "";
+  return '<span class="sup-name' + cls + '">' + escapeHtml(name) + "</span>";
+}
+function supRender() {
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  set("supTitle", t("supTitle")); set("supSub", t("supSub")); set("supBackLabel", t("supBack"));
+  set("supGiveBtn", t("supGive")); set("supTiersTitle", t("supTiersTitle")); set("supTiersHint", t("supTiersHint"));
+  set("supShowLabel", t("supShow")); set("supTopTitle", t("supTopTitle")); set("supTopHint", t("supTopHint"));
+  const custom = document.getElementById("supCustom");
+  if (custom) custom.placeholder = t("supCustom");
+
+  const total = sup.data ? sup.data.me.total : 0;
+  const mine = supTierIndex(total);
+  const amounts = document.getElementById("supAmounts");
+  if (amounts && !amounts.childElementCount) {
+    SUP_AMOUNTS.forEach(function (a) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "sup-amount";
+      b.innerHTML = "<b>" + a.toLocaleString("en-US") + "</b><small>₮</small>";
+      b.addEventListener("click", function () { supDonate(a); });
+      amounts.appendChild(b);
+    });
+  }
+  const me = document.getElementById("supMe");
+  if (me) {
+    let html;
+    if (mine < 0) html = '<div class="sup-me-line">' + escapeHtml(t("supMeNone")) + "</div>";
+    else html = '<div class="sup-me-line"><span class="sup-me-ico">' + SUP_TIERS[mine][1] + "</span>" +
+      supNameHtml(supTierName(mine), mine) + "</div>";
+    html += '<div class="sup-me-total">' + escapeHtml(t("supMeTotal", supMoney(total))) + "</div>";
+    const next = SUP_TIERS[mine + 1];
+    if (next) {
+      const from = mine >= 0 ? SUP_TIERS[mine][0] : 0;
+      const pct = Math.max(3, Math.min(100, Math.round((total - from) / (next[0] - from) * 100)));
+      html += '<div class="sup-bar"><i style="width:' + pct + '%"></i></div>' +
+        '<div class="sup-me-next">' + escapeHtml(t("supMeNext", supMoney(next[0] - total), next[1] + " " + supTierName(mine + 1))) + "</div>";
+    } else html += '<div class="sup-me-next">' + escapeHtml(t("supMeMax")) + "</div>";
+    me.innerHTML = html;
+    me.className = "sup-me" + (mine >= 0 ? " sup-aura-" + SUP_TIERS[mine][2] : "");
+  }
+  const tiers = document.getElementById("supTiers");
+  if (tiers) tiers.innerHTML = SUP_TIERS.map(function (tr, i) {
+    const info = t("supTiers")[i] || ["", ""];
+    return '<div class="sup-tier' + (i <= mine ? " got" : "") + (i === mine ? " mine" : "") + '">' +
+      '<span class="sup-tier-ico">' + tr[1] + "</span>" +
+      '<span class="sup-tier-text"><span class="sup-tier-name">' + tr[1] + " " + supNameHtml(info[0], i) + "</span>" +
+      '<small>' + tr[1] + " " + escapeHtml(info[1]) + "</small></span>" +
+      '<span class="sup-tier-min">' + supMoney(tr[0]) + "</span></div>";
+  }).join("");
+  const show = document.getElementById("supShow");
+  if (show && sup.data) show.checked = sup.data.me.show !== false;
+
+  const top = document.getElementById("supTop");
+  if (!top) return;
+  if (!sup.data) {
+    top.innerHTML = sup.failed ? '<p class="sup-empty">' + escapeHtml(t("supTopOff")) + "</p>" : '<div class="sup-skel"></div><div class="sup-skel"></div><div class="sup-skel"></div>';
+    return;
+  }
+  if (!sup.data.top.length) { top.innerHTML = '<p class="sup-empty">' + escapeHtml(t("supTopEmpty")) + "</p>"; return; }
+  const medals = ["🥇", "🥈", "🥉"];
+  top.innerHTML = sup.data.top.map(function (r, i) {
+    const tier = supTierIndex(r.total);
+    const name = r.id === myId ? (myName || r.n || t("you")) : (r.n || t("playerN", i + 1));
+    return '<div class="sup-row' + (r.id === myId ? " me" : "") + (tier >= 0 ? " sup-aura-" + SUP_TIERS[tier][2] : "") + '">' +
+      '<span class="sup-rank">' + (medals[i] || i + 1) + "</span>" +
+      '<span class="sup-row-ico">' + (tier >= 0 ? SUP_TIERS[tier][1] : "") + "</span>" +
+      '<span class="sup-row-who">' + supNameHtml(name, tier) +
+      (tier >= 0 ? '<span class="sup-pill sup-pill-' + SUP_TIERS[tier][2] + '">' + escapeHtml(supTierName(tier)) + "</span>" : "") + "</span>" +
+      '<span class="sup-row-total">' + supMoney(r.total) + "</span></div>";
+  }).join("");
+}
+// ── Supporter ranks at the table ────────────────────────
+// Every real player's name carries their rank's colour and badge. Totals come
+// from GET /api/supporters/ranks for the ids on screen, cached for 5 minutes.
+var supRanks = new Map();     // id → total (0 = none / hidden)
+var supAsked = new Map();     // id → when last asked
+let supAskTimer = null;
+function supTierOf(id) { return id && supRanks && SUP_TIERS && supRanks.has(id) ? supTierIndex(supRanks.get(id)) : -1; }
+function supDecorate(el) {
+  if (!el) return;
+  const id = el.getAttribute("data-sup-id");
+  const tier = supTierOf(id);
+  if (!SUP_TIERS) return;
+  SUP_TIERS.forEach(tr => el.classList.remove("sup-n-" + tr[2]));
+  if (tier >= 0) el.classList.add("sup-n-" + SUP_TIERS[tier][2]);
+  const badge = el.previousElementSibling;
+  if (badge && badge.classList.contains("sup-badge")) badge.textContent = tier >= 0 ? SUP_TIERS[tier][1] : "";
+}
+function supRedecorate() { document.querySelectorAll("[data-sup-id]").forEach(supDecorate); }
+function supWantRanks(ids) {
+  if (!supAsked) return;
+  const now = Date.now();
+  const need = ids.filter(id => id && !/^(guest_|local-|bot)/i.test(id) && !(now - (supAsked.get(id) || 0) < 5 * 60 * 1000));
+  if (!need.length) return;
+  need.forEach(id => supAsked.set(id, now));
+  const batch = (supWantRanks.batch = (supWantRanks.batch || []).concat(need));
+  if (supAskTimer) return;
+  supAskTimer = setTimeout(async function () {
+    supAskTimer = null;
+    const ask = [...new Set(batch)].slice(0, 16);
+    supWantRanks.batch = [];
+    const data = await supCall("GET", "/ranks?ids=" + ask.map(encodeURIComponent).join(","));
+    if (!data) { ask.forEach(id => supAsked.delete(id)); return; }
+    ask.forEach(id => supRanks.set(id, Number(data.totals[id]) || 0));
+    supRedecorate();
+  }, 300);
+}
+function supPeek(id, name) {
+  const ov = document.getElementById("supPeekOverlay"), box = document.getElementById("supPeek");
+  const tier = supTierOf(id);
+  if (!ov || !box || tier < 0) return;
+  const meta = (typeof playerMeta !== "undefined" && playerMeta[id]) || {};
+  const nm = name || meta.name || "";
+  const cls = SUP_TIERS[tier][2];
+  box.className = "overlay-card sup-peek sup-aura-" + cls;
+  box.innerHTML =
+    '<div class="sup-peek-ava"></div>' +
+    '<div class="sup-peek-name">' + supNameHtml(nm, tier) + "</div>" +
+    '<div class="sup-peek-rank"><span class="sup-peek-ico">' + SUP_TIERS[tier][1] + '</span><span class="sup-pill sup-pill-' + cls + '">' + escapeHtml(supTierName(tier)) + "</span></div>" +
+    '<p class="sup-peek-line">' + escapeHtml(t("supPeekLine")) + "</p>" +
+    (canOpenPlayerProfile(id) ? '<button class="btn-confirm sup-peek-go" type="button">' + escapeHtml(t("supPeekProfile")) + "</button>" : "") +
+    '<button class="tour-secondary sup-peek-close" type="button">' + escapeHtml(t("supPeekClose")) + "</button>";
+  box.querySelector(".sup-peek-ava").appendChild(makeAvatarEl(nm, meta.avatar, "sup-peek-avatar", false));
+  const go = box.querySelector(".sup-peek-go");
+  if (go) go.addEventListener("click", function () { ov.classList.remove("show"); window.Usion.user.openProfile(id); });
+  box.querySelector(".sup-peek-close").addEventListener("click", function () { ov.classList.remove("show"); });
+  ov.classList.add("show");
+}
+(function wireSupPeek() {
+  const ov = document.getElementById("supPeekOverlay");
+  if (ov) ov.addEventListener("click", function (e) { if (e.target === ov) ov.classList.remove("show"); });
+})();
+function supKeepMine(data) {
+  if (data && myId) { supRanks.set(myId, data.me.show !== false ? data.me.total : 0); supAsked.set(myId, Date.now()); supRedecorate(); }
+}
+
+async function supSetShow(show) {
+  const data = await supCall("PUT", "/me", Object.assign({ show }, supProfile()));
+  if (data) { sup.data = data; supRender(); supKeepMine(data); }
+}
+async function supDonate(amount) {
   if (donating) return;
-  const btn = document.getElementById("donateBtn");
   if (!canDonateHere()) { refreshDonate(); return; }
   donating = true;
-  if (btn) btn.classList.add("busy");
+  const give = document.getElementById("supGiveBtn");
+  const ov = document.getElementById("supportOverlay");
+  if (ov) ov.classList.add("busy");
+  if (give) give.disabled = true;
+  const before = supTierIndex(sup.data ? sup.data.me.total : 0);
   try {
-    const res = await Usion.wallet.donate();
+    const res = await Usion.wallet.donate({ amount });
     if (res && res.donated) {
-      donateHearts(btn, 12);
-      toast(t("donateThanks"));
+      const got = Number(res.amount) || amount;
+      const tx = res.transactionId ? String(res.transactionId) : "local:" + Date.now() + ":" + Math.random().toString(36).slice(2);
+      // Counted at once on screen; the server's answer replaces it.
+      if (sup.data) {
+        sup.data.me.total += got;
+        const row = sup.data.top.find(r => r.id === myId);
+        if (row) row.total += got;
+      }
+      const custom = document.getElementById("supCustom");
+      if (custom) custom.value = "";
+      supRender();
+      const after = supTierIndex(sup.data ? sup.data.me.total : got);
+      donateHearts(document.getElementById("supHearts") || document.getElementById("donateBtn"), 12);
+      toast(after > before ? t("supNewTier", SUP_TIERS[after][1] + " " + supTierName(after)) : t("donateThanks"));
+      const data = await supCall("POST", "/donation", Object.assign({ amount: got, transactionId: tx }, supProfile()));
+      if (data) { sup.data = data; supRender(); supKeepMine(data); }
     }
   } catch (err) {
     const code = err && err.code;
@@ -3942,7 +4241,8 @@ async function menuDonate() {
     else if (!cancelled) { console.error("Donate failed:", err); toast(t("donateFail")); }
   } finally {
     donating = false;
-    if (btn) btn.classList.remove("busy");
+    if (ov) ov.classList.remove("busy");
+    if (give) give.disabled = false;
   }
 }
 

@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700;800&family=Noto+Sans:wght@400;500;600;700;800&family=Noto+Serif:wght@700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=72">
+<link rel="stylesheet" href="style.css?v=75">
 </head>
 
 <body>
@@ -42,7 +42,7 @@
             </svg>
           </span>
         </span>
-        <span class="me-name" id="meName">Та</span>
+        <span class="sup-badge" aria-hidden="true"></span><span class="me-name" id="meName">Та</span>
       </button>
       <span class="me-score" id="meScore">0</span>
       <span class="me-status" id="meStatus"></span>
@@ -188,6 +188,44 @@
   </div>
 </div>
 
+<!-- Support the developer: amounts → Usions' donation sheet, supporter tiers, top supporters -->
+<div id="supportOverlay" class="overlay">
+  <div class="overlay-card tour-card sup-card">
+    <div class="tour-top">
+      <button class="tour-back" id="supBackBtn" type="button">‹ <span id="supBackLabel">Буцах</span></button>
+    </div>
+    <div class="sup-hero">
+      <span class="sup-cup" id="supHearts" aria-hidden="true">☕<span class="donate-hearts"></span></span>
+      <h2 class="tour-title" id="supTitle">Хөгжүүлэгчийг дэмжих</h2>
+      <p class="sup-sub" id="supSub"></p>
+    </div>
+    <div class="sup-me" id="supMe"></div>
+    <div class="sup-box">
+      <div class="sup-amounts" id="supAmounts"></div>
+      <div class="sup-custom">
+        <input class="sup-input" id="supCustom" type="text" inputmode="numeric" autocomplete="off" maxlength="9">
+        <button class="sup-give" id="supGiveBtn" type="button">Дэмжих</button>
+      </div>
+    </div>
+    <div class="sup-box">
+      <h3 class="sup-h" id="supTiersTitle">Цолууд</h3>
+      <p class="sup-hint" id="supTiersHint"></p>
+      <div class="sup-tiers" id="supTiers"></div>
+    </div>
+    <label class="sup-show"><input type="checkbox" id="supShow" checked> <span id="supShowLabel"></span></label>
+    <div class="sup-box sup-board-head">
+      <h3 class="sup-h" id="supTopTitle">🏆 Хамгийн их дэмжсэн хүмүүс</h3>
+      <p class="sup-hint" id="supTopHint"></p>
+    </div>
+    <div class="sup-top" id="supTop"></div>
+  </div>
+</div>
+
+<!-- A supporter's name tapped at the table: their rank, then their profile -->
+<div id="supPeekOverlay" class="overlay sup-peek-overlay">
+  <div class="overlay-card sup-peek" id="supPeek"></div>
+</div>
+
 <!-- Online cover: the chat-invite waiting room, and the brief connect screen an open room shows before it deals itself -->
 <div id="onlineOverlay" class="overlay">
   <div class="overlay-card lobby-card">
@@ -268,7 +306,7 @@
 <!-- Served by the 13 server itself; absent on a static host, and then the relay is used. -->
 <script src="/socket.io/socket.io.min.js"></script>
 <script src="rules.js?v=1"></script>
-<script src="script.js?v=110"></script>
+<script src="script.js?v=113"></script>
 
 </body>
 </html>

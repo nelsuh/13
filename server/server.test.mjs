@@ -493,3 +493,25 @@ test('reminders go out in batches from 18:51 to 18:57, not all at once', async (
     assert.match(s.pushes.at(-1).body.title, /3 минутын дараа/);
   } finally { await s.close(); }
 });
+
+test('supporters: totals per player, once per transaction, hidden players off the board', async () => {
+  const s = await setup();
+  try {
+    assert.equal((await s.call('GET', '/api/supporters')).status, 401);
+    let r = await s.call('GET', '/api/supporters', 'alice');
+    assert.deepEqual(r.data, { top: [], me: { total: 0, show: true } });
+    assert.equal((await s.call('POST', '/api/supporters/donation', 'alice', { amount: 0, transactionId: 'tx-1' })).status, 400);
+    assert.equal((await s.call('POST', '/api/supporters/donation', 'alice', { amount: 5000 })).status, 400);
+    await s.call('POST', '/api/supporters/donation', 'alice', { amount: 5000, transactionId: 'tx-1', n: 'Alice' });
+    r = await s.call('POST', '/api/supporters/donation', 'alice', { amount: 5000, transactionId: 'tx-1', n: 'Alice' });
+    assert.equal(r.data.me.total, 5000, 'a retried report counts once');
+    await s.call('POST', '/api/supporters/donation', 'bob', { amount: 20000, transactionId: 'tx-2', n: 'Bob', a: 'javascript:x' });
+    r = await s.call('GET', '/api/supporters', 'alice');
+    assert.deepEqual(r.data.top.map(p => [p.id, p.n, p.total, p.a]), [['bob', 'Bob', 20000, null], ['alice', 'Alice', 5000, null]]);
+    r = await s.call('PUT', '/api/supporters/me', 'bob', { show: false });
+    assert.deepEqual(r.data.top.map(p => p.id), ['alice']);
+    assert.deepEqual(r.data.me, { total: 20000, show: false });
+    r = await s.call('GET', '/api/supporters/ranks?ids=alice,bob,carol', 'carol');
+    assert.deepEqual(r.data, { totals: { alice: 5000 } }, 'a hidden supporter gets no badge at the table');
+  } finally { await s.close(); }
+});

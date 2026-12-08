@@ -14,6 +14,7 @@ export const DAILY_STALE_MS = 7 * 24 * 3600 * 1000;   // same week as the client
 
 export function memoryStore() {
   const prefs = new Map(), events = new Map(), tournaments = new Map(), tables = new Map(), champions = new Map();
+  const supporters = new Map(), donations = new Map();
   function tournament(startsAt) {
     if (!tournaments.has(startsAt)) tournaments.set(startsAt, { attendance: new Map() });
     return tournaments.get(startsAt);
@@ -134,6 +135,28 @@ export function memoryStore() {
       },
       async due(now) { return [...tables.values()].filter(t => t.nextAt !== null && t.nextAt <= now).map(t => t._id); },
     },
+    supporters: {
+      async get(userId) { return supporters.get(userId) || null; },
+      // Idempotent per transaction: a retried report never counts twice.
+      async addDonation(userId, transactionId, amount, profile, at) {
+        if (donations.has(transactionId)) return false;
+        donations.set(transactionId, { _id: transactionId, userId, amount, at });
+        const cur = supporters.get(userId) || { _id: userId, total: 0, show: true };
+        supporters.set(userId, { ...cur, ...profile, total: cur.total + amount, lastAt: at });
+        return true;
+      },
+      async setProfile(userId, patch) {
+        const cur = supporters.get(userId);
+        if (cur) supporters.set(userId, { ...cur, ...patch });
+      },
+      async ranks(ids) {
+        return ids.map(id => supporters.get(id)).filter(s => s && s.show !== false && s.total > 0);
+      },
+      async top(limit) {
+        return [...supporters.values()].filter(s => s.show !== false && s.total > 0)
+          .sort((a, b) => b.total - a.total || a.lastAt - b.lastAt).slice(0, limit);
+      },
+    },
     async prune(before) {
       for (const [id, e] of events) if (e.startsAt < before) events.delete(id);
       for (const startsAt of tournaments.keys()) if (startsAt < before) tournaments.delete(startsAt);
@@ -152,6 +175,7 @@ export async function mongoStore(uri, dbName = 't13') {
   const tournaments = db.collection('tournament_authority_draws');
   const tables = db.collection('tournament_tables');
   const champions = db.collection('tournament_champions');
+  const supporters = db.collection('t13_supporters'), donations = db.collection('t13_supporter_donations');
   const drawProjection = { draw: 1, drawSeed: 1, openedAt: 1 };
   // Both writes target one document, so accepting attendance and freezing the
   // draw serialize even when two server instances handle the requests.
@@ -173,6 +197,7 @@ export async function mongoStore(uri, dbName = 't13') {
   await prefs.createIndex({ updatedAt: 1 });
   await tables.createIndex({ startsAt: 1 });
   await tables.createIndex({ nextAt: 1 });
+  await supporters.createIndex({ total: -1, lastAt: 1 });
   return {
     kind: 'mongo',
     async ping() { await db.command({ ping: 1 }); },
@@ -321,6 +346,23 @@ export async function mongoStore(uri, dbName = 't13') {
       async due(now) {
         const rows = await tables.find({ nextAt: { $lte: now } }, { projection: { _id: 1 } }).sort({ nextAt: 1 }).limit(250).toArray();
         return rows.map(row => row._id);
+      },
+    },
+    supporters: {
+      async get(userId) { return supporters.findOne({ _id: userId }); },
+      async addDonation(userId, transactionId, amount, profile, at) {
+        try { await donations.insertOne({ _id: transactionId, userId, amount, at }); }
+        catch (err) { if (err instanceof MongoServerError && err.code === 11000) return false; throw err; }
+        await supporters.updateOne({ _id: userId },
+          { $inc: { total: amount }, $set: { ...profile, lastAt: at }, $setOnInsert: { show: true } }, { upsert: true });
+        return true;
+      },
+      async setProfile(userId, patch) { await supporters.updateOne({ _id: userId }, { $set: patch }); },
+      async ranks(ids) {
+        return supporters.find({ _id: { $in: ids }, show: { $ne: false }, total: { $gt: 0 } }, { projection: { total: 1 } }).toArray();
+      },
+      async top(limit) {
+        return supporters.find({ show: { $ne: false }, total: { $gt: 0 } }).sort({ total: -1, lastAt: 1 }).limit(limit).toArray();
       },
     },
     async prune(before) {

@@ -11,6 +11,10 @@
 //   POST   /api/reminder/event      { startsAt, daily? }  "I registered for this event (every evening)"
 //   DELETE /api/reminder/event      { startsAt, daily? }  "I withdrew (from every evening too)"
 //   GET    /api/time                → { now }   server clock, no token (tournament timing)
+//   GET    /api/supporters          → { top, me }   the supporter board (donations through Usion.wallet.donate)
+//   POST   /api/supporters/donation { amount, transactionId, n, a }   a donation that just went through
+//   PUT    /api/supporters/me       { show, n, a }   show / hide me on the board
+//   GET    /api/supporters/ranks?ids=a,b,c → { totals: { id: total } }   the players at a table (shown ones only)
 //   /api/tournament/v3, /registration, /table  server tournament enrollment, bracket and play
 //
 // Every /api call carries the Usion iframe token (Authorization: Bearer …); the
@@ -73,6 +77,44 @@ export function createApp({ store, identity, notifier, leadMs = TOUR_REMIND_LEAD
   // An event a client may register: today's or tomorrow's, nothing far off or long past.
   const validStart = (v) => Number.isSafeInteger(v) && v > now() - 60 * 60 * 1000 && v < now() + 2 * DAY;
 
+  // ── Supporters ────────────────────────────────────────────────────────
+  // The donation itself is Usions' own sheet (Usion.wallet.donate); the client
+  // reports what went through, once per transaction id. Usion offers no way to
+  // look a donation up yet, so the amount is the client's word, capped.
+  const SUPPORT_TOP = 50;
+  const supProfile = (body) => {
+    const p = {};
+    if (typeof body.n === 'string' && body.n.trim()) p.n = body.n.trim().slice(0, 24);
+    if (typeof body.a === 'string' && body.a.length <= 200 && /^https:\/\//.test(body.a)) p.a = body.a;
+    return p;
+  };
+  async function supportersView(userId) {
+    const [rows, mine] = await Promise.all([store.supporters.top(SUPPORT_TOP), store.supporters.get(userId)]);
+    return { top: rows.map(r => ({ id: r._id, n: r.n || '', a: r.a || null, total: r.total })),
+      me: { total: mine?.total || 0, show: mine ? mine.show !== false : true } };
+  }
+  async function supportersRequest(pathname, method, userId, body, searchParams) {
+    if (pathname === '/api/supporters' && method === 'GET') return [200, await supportersView(userId)];
+    if (pathname === '/api/supporters/ranks' && method === 'GET') {
+      const ids = [...new Set(String(searchParams.get('ids') || '').split(',').map(v => v.trim()).filter(v => v && v.length <= 80))].slice(0, 16);
+      const rows = ids.length ? await store.supporters.ranks(ids) : [];
+      return [200, { totals: Object.fromEntries(rows.map(r => [r._id, r.total])) }];
+    }
+    if (pathname === '/api/supporters/donation' && method === 'POST') {
+      const amount = body.amount, tx = body.transactionId;
+      if (!Number.isInteger(amount) || amount < 1 || amount > 1e7) return [400, { error: 'bad amount' }];
+      if (typeof tx !== 'string' || !/^[\w:.-]{4,100}$/.test(tx)) return [400, { error: 'bad transactionId' }];
+      await store.supporters.addDonation(userId, tx, amount, supProfile(body), now());
+      return [200, await supportersView(userId)];
+    }
+    if (pathname === '/api/supporters/me' && method === 'PUT') {
+      if (typeof body.show !== 'boolean') return [400, { error: 'show must be boolean' }];
+      await store.supporters.setProfile(userId, { show: body.show, ...supProfile(body) });
+      return [200, await supportersView(userId)];
+    }
+    return [404, { error: 'not_found' }];
+  }
+
   async function api(req, res, pathname, searchParams) {
     const token = /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1];
     let user;
@@ -84,6 +126,10 @@ export function createApp({ store, identity, notifier, leadMs = TOUR_REMIND_LEAD
     if (pathname === '/api/tournament' || pathname.startsWith('/api/tournament/')) {
       const [status, data] = await tournament.request(pathname, req.method, user.id, searchParams, body, now());
       return json(res, status, data);
+    }
+
+    if (pathname === '/api/supporters' || pathname.startsWith('/api/supporters/')) {
+      return json(res, ...await supportersRequest(pathname, req.method, user.id, body, searchParams));
     }
 
     if (pathname === '/api/reminder' && req.method === 'GET') {
