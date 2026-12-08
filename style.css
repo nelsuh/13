@@ -945,8 +945,8 @@ body.spectating .skin-toggle, body.spectating .chat-toggle, body.spectating .voi
 /* ── Buy-me-a-coffee (start menu, top-right; mirrors the skin toggle) ── */
 .donate-btn {
   position: absolute; top: calc(var(--safe-top) + 6px); right: max(16px, calc(var(--safe-right) + 10px));
-  z-index: 2; display: grid; place-items: center;
-  width: 48px; height: 48px; padding: 0; border-radius: 50%;
+  z-index: 2; display: flex; align-items: center; gap: 3px;
+  height: 48px; padding: 0 4px 0 15px; border-radius: 999px;
   border: 2px solid var(--gold-hi); cursor: pointer; overflow: visible;
   background: radial-gradient(circle at 35% 28%, #ffeeb8 0%, #f4c652 45%, #c98a22 100%);
   box-shadow: 0 4px 14px rgba(0,0,0,.45), 0 0 0 0 rgba(244,200,90,.55), inset 0 1px 0 rgba(255,255,255,.6);
@@ -955,6 +955,10 @@ body.spectating .skin-toggle, body.spectating .chat-toggle, body.spectating .voi
   isolation: isolate;
 }
 .donate-btn[hidden] { display: none; }
+.donate-label {
+  font-size: 15px; font-weight: 900; letter-spacing: .3px; color: #4a2a0c; white-space: nowrap;
+  text-shadow: 0 1px 0 rgba(255,255,255,.55);
+}
 .donate-btn::before {   /* shine sweeping across the pill */
   content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: -1; pointer-events: none;
   background: linear-gradient(105deg, transparent 35%, rgba(255,255,255,.75) 50%, transparent 65%) no-repeat;

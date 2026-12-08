@@ -162,6 +162,7 @@ const STR = {
     menuBots: "Боттой тоглох",
     menuInvite: "Найзаа урих",
     donateAria: "Хөгжүүлэгчид кофе авч өгөх",
+    donateLabel: "Дэмжих",
     donateThanks: "Баярлалаа! Кофе чинь хүрлээ ☕",
     donateFail: "Хандив илгээж чадсангүй",
     supTitle: "Хөгжүүлэгчийг дэмжих",
@@ -430,6 +431,7 @@ const STR = {
     menuBots: "Play vs bots",
     menuInvite: "Invite a friend",
     donateAria: "Buy the developer a coffee",
+    donateLabel: "Support",
     donateThanks: "Thank you! Your coffee arrived ☕",
     donateFail: "Could not send the donation",
     supTitle: "Support the developer",
@@ -770,6 +772,8 @@ function applyLang(lang) {
   if (skinBtn) skinBtn.setAttribute("aria-label", t("skinToggle"));
   const donateBtnEl = document.getElementById("donateBtn");
   if (donateBtnEl) donateBtnEl.setAttribute("aria-label", t("donateAria"));
+  const donateLabelEl = document.getElementById("donateLabel");
+  if (donateLabelEl) donateLabelEl.textContent = t("donateLabel");
   const chatBtn = document.getElementById("chatToggle");
   if (chatBtn) chatBtn.setAttribute("aria-label", t("chatAria"));
   const customInput = document.getElementById("customChatInput");
