@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700;800&family=Noto+Sans:wght@400;500;600;700;800&family=Noto+Serif:wght@700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=70">
+<link rel="stylesheet" href="style.css?v=72">
 </head>
 
 <body>
@@ -90,6 +90,26 @@
 
 <!-- Start menu: a no-invite launch picks how to play -->
 <div id="menuOverlay" class="overlay show">
+  <!-- Buy-me-a-coffee: Usions' own donation sheet; shown only when the host supports it -->
+  <button class="donate-btn" id="donateBtn" type="button" hidden>
+    <span class="donate-cup" aria-hidden="true">
+      <svg viewBox="0 0 40 40">
+        <g class="donate-steam">
+          <path class="s1" d="M15 11c-1.8-2.2 1.8-4 0-6.6"/>
+          <path class="s2" d="M20 10.5c-1.8-2.2 1.8-4 0-6.6"/>
+          <path class="s3" d="M25 11c-1.8-2.2 1.8-4 0-6.6"/>
+        </g>
+        <ellipse class="donate-saucer" cx="20" cy="33.6" rx="14.5" ry="2.8"/>
+        <path class="donate-handle" d="M30.2 18.2h1.6a4.6 4.6 0 0 1 0 9.2h-2.6"/>
+        <path class="donate-body" d="M8.6 15.4h22.8v7.4a9.6 9.6 0 0 1-9.6 9.6h-3.6a9.6 9.6 0 0 1-9.6-9.6z"/>
+        <path class="donate-shade" d="M24.6 16.6h5.2v6.2a8 8 0 0 1-5.6 7.6c1.2-2.4.4-6.2.4-13.8z"/>
+        <ellipse class="donate-rim" cx="20" cy="15.4" rx="11.4" ry="3"/>
+        <ellipse class="donate-coffee" cx="20" cy="15.7" rx="9.4" ry="2.1"/>
+        <path class="donate-heart" d="M20 28.4l-3.3-3.1a2 2 0 0 1 2.8-2.9l.5.5.5-.5a2 2 0 0 1 2.8 2.9z"/>
+      </svg>
+    </span>
+    <span class="donate-hearts" aria-hidden="true"></span>
+  </button>
   <div class="overlay-card menu-card">
     <div class="setup-head">
       <span class="title-ace" aria-hidden="true"><b>A</b><i>♠</i></span>
@@ -248,7 +268,7 @@
 <!-- Served by the 13 server itself; absent on a static host, and then the relay is used. -->
 <script src="/socket.io/socket.io.min.js"></script>
 <script src="rules.js?v=1"></script>
-<script src="script.js?v=107"></script>
+<script src="script.js?v=109"></script>
 
 </body>
 </html>

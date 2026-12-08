@@ -161,6 +161,9 @@ const STR = {
     menuOnline: "Онлайн",
     menuBots: "Боттой тоглох",
     menuInvite: "Найзаа урих",
+    donateAria: "Хөгжүүлэгчид кофе авч өгөх",
+    donateThanks: "Баярлалаа! Кофе чинь хүрлээ ☕",
+    donateFail: "Хандив илгээж чадсангүй",
     inviteFail: "Урилга нээж чадсангүй",
     disconnectedPaused: "Холболт тасарлаа — түр зогссон…",
     dealFail: "Тараалт илгээж чадсангүй",
@@ -396,6 +399,9 @@ const STR = {
     menuOnline: "Online",
     menuBots: "Play vs bots",
     menuInvite: "Invite a friend",
+    donateAria: "Buy the developer a coffee",
+    donateThanks: "Thank you! Your coffee arrived ☕",
+    donateFail: "Could not send the donation",
     inviteFail: "Couldn't open the invite",
     disconnectedPaused: "Connection lost — paused…",
     dealFail: "Couldn't send the deal",
@@ -702,6 +708,8 @@ function applyLang(lang) {
   set("passBtn", "pass"); set("playBtn", "play");
   const skinBtn = document.getElementById("skinToggle");
   if (skinBtn) skinBtn.setAttribute("aria-label", t("skinToggle"));
+  const donateBtnEl = document.getElementById("donateBtn");
+  if (donateBtnEl) donateBtnEl.setAttribute("aria-label", t("donateAria"));
   const chatBtn = document.getElementById("chatToggle");
   if (chatBtn) chatBtn.setAttribute("aria-label", t("chatAria"));
   const customInput = document.getElementById("customChatInput");
@@ -3802,6 +3810,7 @@ function showMenu() {
   if (menuOverlay) menuOverlay.classList.add("show");
   tourRenderMenuNotice();   // "from tomorrow at 19:00" while the time is moving
   tourLoadFame();   // who won lately → the strip under the title
+  refreshDonate();
 }
 function hideMenu() { if (menuOverlay) menuOverlay.classList.remove("show"); }
 function menuPlayOnline() {
@@ -3845,7 +3854,57 @@ async function menuInvite() {
   on("menuOnlineBtn", menuPlayOnline);
   on("menuBotsBtn", menuPlayBots);
   on("menuInviteBtn", menuInvite);
+  on("donateBtn", menuDonate);
 })();
+
+// ── Buy-me-a-coffee ─────────────────────────────────────
+// Usions' own donation sheet (Usion.wallet.donate, no amount → the host offers
+// its amounts). The button exists only on hosts that report hostFeatures.donate.
+let donating = false;
+function canDonateHere() {
+  try { return !!(window.Usion && Usion.wallet && typeof Usion.wallet.donate === "function" && Usion.wallet.canDonate()); }
+  catch (_) { return false; }
+}
+function refreshDonate() {
+  const btn = document.getElementById("donateBtn");
+  if (btn) btn.hidden = !canDonateHere();
+}
+function donateHearts(btn, n) {
+  const box = btn && btn.querySelector(".donate-hearts");
+  if (!box) return;
+  for (let i = 0; i < n; i++) {
+    const h = document.createElement("i");
+    h.textContent = i % 3 === 2 ? "☕" : "❤";
+    h.style.setProperty("--dx", (Math.random() * 90 - 45).toFixed(0) + "px");
+    h.style.setProperty("--dy", (Math.random() * 130 - 40).toFixed(0) + "px");
+    h.style.setProperty("--rot", (Math.random() * 60 - 30).toFixed(0) + "deg");
+    h.style.animationDelay = (i * 60) + "ms";
+    box.appendChild(h);
+    setTimeout(() => h.remove(), 1600 + i * 60);
+  }
+}
+async function menuDonate() {
+  if (donating) return;
+  const btn = document.getElementById("donateBtn");
+  if (!canDonateHere()) { refreshDonate(); return; }
+  donating = true;
+  if (btn) btn.classList.add("busy");
+  try {
+    const res = await Usion.wallet.donate();
+    if (res && res.donated) {
+      donateHearts(btn, 12);
+      toast(t("donateThanks"));
+    }
+  } catch (err) {
+    const code = err && err.code;
+    const cancelled = code === "CANCELLED" || /cancel|dismiss|closed/i.test(String(err && err.message || ""));
+    if (code === "UNSUPPORTED") refreshDonate();
+    else if (!cancelled) { console.error("Donate failed:", err); toast(t("donateFail")); }
+  } finally {
+    donating = false;
+    if (btn) btn.classList.remove("busy");
+  }
+}
 
 // Solo → host promotion (SDK ≥ 2.20): the user tapped the host's top-bar Share
 // button mid-solo and invited someone. The SDK has ALREADY updated
