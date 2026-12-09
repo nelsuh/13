@@ -52,7 +52,8 @@ test('serves the game, and nothing but the game', async () => {
     assert.match(await page.text(), /usion-sdk\.js/);
     assert.equal((await fetch(s.base + '/script.js?v=85')).status, 200);
     for (const f of ['place-1', 'slide-3', 'sweep-2', 'deal']) assert.equal((await fetch(s.base + `/assets/sfx/${f}.mp3`)).status, 200, f);
-    for (const p of ['/server/index.mjs', '/package.json', '/.git/config', '/test/run_all.cjs', '/../AGENTS.md', '/.env'])
+    for (const p of ['/assets/skins/night-steppe/face.webp', '/assets/skins/felt-craft/back.webp', '/assets/skins/neon-city/face.webp?v=2']) assert.equal((await fetch(s.base + p)).status, 200, p);
+    for (const p of ['/server/index.mjs', '/package.json', '/.git/config', '/test/run_all.cjs', '/../AGENTS.md', '/.env', '/assets/skins/felt-craft/face.png', '/assets/skins/PROMPTS.md'])
       assert.equal((await fetch(s.base + p)).status, 404, p);
     assert.equal((await s.call('GET', '/healthz')).data.ok, true);
     assert.equal((await s.call('GET', '/health')).data.ok, true, 'the game host checks /health');
@@ -158,8 +159,9 @@ test('tournament tables advance unattended, survive restart, and reject third-pa
     assert.equal((await s.call('POST', tableUrl, entrants.find(id => !winners.includes(id)), command(2, 1, 'join'))).status, 403);
 
     s.setClock(next.nextStageAt);
-    await Promise.all(winners.map(id => s.call('POST', tableUrl, id, command(2, 1, 'join'))));
+    await Promise.all(winners.map((id, i) => s.call('POST', tableUrl, id, command(2, 1, 'join', i ? {} : { deck: 'neon' }))));
     const watched = (await tableView(2, 1, 'viewer', true)).data.state;
+    assert.deepEqual(watched.room.decks, { [winners[0]]: 'neon' }, 'the card deck a player joined with is shown to the table');
     assert.equal(watched.game.phase, 'playing');
     assert.equal(watched.room.deadline, 30000);
     assert.deepEqual(watched.game.myHand, []);

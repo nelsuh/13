@@ -30,7 +30,7 @@ export function createRooms({ send, clock = { now: () => Date.now(), setTimeout,
   let openSeq = 0;
 
   const user = (id) => {
-    if (!users.has(id)) users.set(id, { id, profile: { id, name: '', avatar: '' }, connected: false, roomKey: null, goneTimer: null });
+    if (!users.has(id)) users.set(id, { id, profile: { id, name: '', avatar: '', deck: '' }, connected: false, roomKey: null, goneTimer: null });
     return users.get(id);
   };
 
@@ -43,6 +43,10 @@ export function createRooms({ send, clock = { now: () => Date.now(), setTimeout,
     }
     if (room.match) out.connected = room.match.m.players.map(p => p.isBot || (p.id != null && user(p.id).connected));
     if (room.restartAt) out.restartIn = Math.max(0, room.restartAt - clock.now());
+    // Each player's card deck (a cosmetic): everyone draws your cards in yours.
+    const decks = {};
+    for (const m of members(room)) { const d = user(m).profile.deck; if (d) decks[m] = d; }
+    out.decks = decks;
     return out;
   }
   function stateFor(room, id) {
@@ -208,7 +212,7 @@ export function createRooms({ send, clock = { now: () => Date.now(), setTimeout,
 
   function connect(id, profile) {
     const u = user(id);
-    if (profile) u.profile = { id, name: String(profile.name || '').slice(0, 40), avatar: String(profile.avatar || '').slice(0, 500) };
+    if (profile) u.profile = { id, name: String(profile.name || '').slice(0, 40), avatar: String(profile.avatar || '').slice(0, 500), deck: String(profile.deck || '') };
     u.connected = true;
     if (u.goneTimer) { clock.clearTimeout(u.goneTimer); u.goneTimer = null; }
     const room = roomOf(id);
@@ -218,6 +222,15 @@ export function createRooms({ send, clock = { now: () => Date.now(), setTimeout,
       broadcast(room);
     }
     return room;
+  }
+
+  /** A player changed their card deck: keep it on the profile and show the table. */
+  function setDeck(id, deck) {
+    const u = user(id);
+    if (u.profile.deck === deck) return;
+    u.profile.deck = deck;
+    const room = roomOf(id);
+    if (room) broadcast(room);
   }
 
   function disconnect(id) {
@@ -265,6 +278,6 @@ export function createRooms({ send, clock = { now: () => Date.now(), setTimeout,
     for (const other of members(room)) if (other !== id && user(other).connected) send(other, event, Object.assign({ from: id }, data));
   }
 
-  return { joinOpen, joinInvite, setReady, startInvite, move, connect, disconnect, leave, relay, roomOf, stateFor,
+  return { joinOpen, joinInvite, setReady, startInvite, move, connect, disconnect, setDeck, leave, relay, roomOf, stateFor,
     rooms, users, _schedule: schedule };
 }

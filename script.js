@@ -212,13 +212,26 @@ const STR = {
     loseLabel: "ХОЖИГДОХ ОНОО",
     nameLabel: "ТАНЫ НЭР",
     setupFoot: "Урилгаар ороход хүлээх танхим. Урилгагүй тоглоход нээлттэй ширээ — хүн ирэхэд ботын суудлыг авна.",
-    skinToggle: "Ширээний өнгө солих",
+    skinToggle: "Ширээ, хөзрийн загвар",
+    skinTable: "ШИРЭЭ",
+    skinDeck: "ХӨЗӨР",
+    skinGreen: "Ногоон",
+    skinRed: "Улаан",
+    deckClassic: "Сонгодог",
+    deckNightSteppe: "Шөнийн тал",
+    deckFeltCraft: "Эсгий",
+    deckNeonCity: "Неон хот",
+    deckNote: "Таны хөзөр ширээн дээрх бүх хүнд энэ загвараар харагдана.",
+    deckUse: "Сонгох",
+    deckOff: "Худалдан авалт Usion дотор нээгдэнэ",
+    deckRetry: "Худалдан авалт дуусаагүй — дахин оролдоно уу",
+    deckBought: n => n + " хөзөр таных боллоо!",
     chatAria: "Түргэн харилцах",
     customChat: "Өөрийн мессеж",
     customChatPlaceholder: "Мессеж бичих…",
     backToQuickChat: "Түргэн чат руу буцах",
     send: "Илгээх",
-    qcHurry: "Хурдлаач",
+    qcHurry: "Хурдлаарай",
     qcBad: "Муу юм бэ",
     qcGotit: "Чи болчихжээ",
     qcNice: "Юм авцаан",
@@ -483,7 +496,20 @@ const STR = {
     loseLabel: "LOSE AT",
     nameLabel: "YOUR NAME",
     setupFoot: "A chat invite opens a waiting room. Playing without one opens a table anyone can drop into.",
-    skinToggle: "Change table colour",
+    skinToggle: "Table and card style",
+    skinTable: "TABLE",
+    skinDeck: "CARDS",
+    skinGreen: "Green",
+    skinRed: "Red",
+    deckClassic: "Classic",
+    deckNightSteppe: "Night steppe",
+    deckFeltCraft: "Felt",
+    deckNeonCity: "Neon city",
+    deckNote: "Everyone at the table sees your cards in this deck.",
+    deckUse: "Use",
+    deckOff: "Buying opens inside Usion",
+    deckRetry: "Purchase not finished — try again",
+    deckBought: n => n + " deck is yours!",
     chatAria: "Quick chat",
     customChat: "Custom message",
     customChatPlaceholder: "Type a message…",
@@ -774,6 +800,7 @@ function applyLang(lang) {
   set("passBtn", "pass"); set("playBtn", "play");
   const skinBtn = document.getElementById("skinToggle");
   if (skinBtn) skinBtn.setAttribute("aria-label", t("skinToggle"));
+  buildSkinPicker();
   const donateBtnEl = document.getElementById("donateBtn");
   if (donateBtnEl) donateBtnEl.setAttribute("aria-label", t("donateAria"));
   const donateLabelEl = document.getElementById("donateLabel");
@@ -1283,6 +1310,7 @@ function renderOpponents(profileIds = online ? roomPlayerIds : []) {
     const div = document.createElement("div");
     div.className = "opp opp--" + pos + (live ? " turn" : "") + (cnt === 0 ? " done" : "") + (weak ? " weak" : "") + (away ? " away" : "");
     div.dataset.seat = seat;
+    markDeck(div, deckOfSeat(seat));
     const profileId = p.isBot ? null : profileIds[seat];
     const identity = playerProfileElement("opp-profile", profileId, p.name);
     const profileTimer = document.createElement("span");
@@ -1332,6 +1360,7 @@ function renderTable() {
       const row = document.createElement("div");
       row.className = "tp-play" + (latest ? " latest" : "");
       row.dataset.seat = tp.seat;
+      markDeck(row, deckOfSeat(tp.seat));
       const owner = document.createElement("div");
       owner.className = "tp-owner";
       owner.title = p.name;
@@ -1353,6 +1382,7 @@ function renderTable() {
 function renderHand() {
   clearHandDropIndicator();
   handEl.innerHTML = "";
+  markDeck(handEl, deckOfSeat(mySeat));
   const mine = hands[mySeat] || [];
   mine.forEach((c, i) => {
     const el = makeCardEl(c);
@@ -1847,10 +1877,12 @@ function showHandOver(winnerSeat, deltas, newlyOut) {
     const tag = p.out ? '<span class="rv-foul">' + t("eliminatedTag") + "</span>" : (seat === winnerSeat ? t("wonTag") : t("cardsLeft", hands[seat].length));
     row.innerHTML =
       '<span class="sb-dot" style="background:' + p.color + (p.out ? ";opacity:.4" : "") + '"></span>' +
+      '<span class="sup-badge" aria-hidden="true"></span>' +
       '<span class="sb-name"' + (p.out ? ' style="opacity:.55"' : "") + '>' + escapeHtml(shortName(p.name)) + "</span>" +
       '<span class="sb-rank" style="width:auto;opacity:.7">' + tag + "</span>" +
       '<span class="sb-delta" style="color:' + (deltas[seat] ? "#ff9aa2" : "#7be8a8") + '">' + (deltas[seat] ? "+" + deltas[seat] : "—") + "</span>" +
       '<span class="sb-score">' + p.total + '<small> / ' + loseAt + "</small></span>";
+    supTagName(row.querySelector(".sb-name"), p.isBot ? "" : (online ? roomPlayerIds[seat] : myId));
     sb.appendChild(row);
   });
   const cd = document.getElementById("handCountdown");
@@ -2006,9 +2038,11 @@ function showGameOver() {
       online && !p.isBot ? roomPlayerIds[seat] : null, p.name);
     row.innerHTML =
       '<span class="sb-dot" style="background:' + p.color + '"></span>' +
+      '<span class="sup-badge" aria-hidden="true"></span>' +
       '<span class="sb-name">' + escapeHtml(shortName(p.name)) + "</span>" +
       '<span class="sb-rank" style="width:auto;opacity:.7">' + (seat === champ ? t("survived") : t("lostTag")) + "</span>" +
       '<span class="sb-score">' + p.total + "</span>";
+    supTagName(row.querySelector(".sb-name"), p.isBot ? "" : (online ? roomPlayerIds[seat] : myId));
     sb.appendChild(row);
   });
   const winnerOverlay = document.getElementById("winnerOverlay");
@@ -2057,16 +2091,144 @@ document.getElementById("playAgainBtn").addEventListener("click", () => {
   startDeal(randomSeed());
 });
 
-// ── Table skin (green ↔ red velvet) — a per-client cosmetic, persisted ──
-let skin = "green";
-try { skin = localStorage.getItem("mp_skin") || "green"; } catch (e) {}
+// ── Table colour (green ↔ red velvet) + card decks ──
+// The skin toggle opens a picker. The table colour is free and only yours.
+// Card decks are sold like daaluu's tile skins: Usions commerce products
+// deck_<id> granting deck:<id> (commerce-catalog.json). Each player's deck rides
+// with their seat (server: room.decks, relay: player_info.deck), so the cards
+// you hold, the backs others see of your hand and the cards you put on the
+// table all show in YOUR deck for everyone. Bots play classic.
+// buildSkinPicker() can run from applyLang() before this block, so the lists
+// live inside functions (no const TDZ) and the state is in vars.
+var skin = "green", deck = "", skinOpen = false, deckBusy = "", deckOwned = new Set();
+function deckTable() {
+  return {
+    felt:   { dir: "felt-craft",   price: 500,  name: "deckFeltCraft" },
+    steppe: { dir: "night-steppe", price: 500, name: "deckNightSteppe" },
+    neon:   { dir: "neon-city",    price: 500, name: "deckNeonCity" },
+  };
+}
+function deckOk(d) { return (typeof d === "string" && deckTable()[d]) ? d : ""; }   // "" = classic
+// Dev only: ?deck=<id> on localhost wears it without owning it.
+function deckDev() {
+  try { return /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? deckOk(new URLSearchParams(location.search).get("deck")) : ""; } catch (_) { return ""; }
+}
+function deckMayWear(d) { return !d || deckOwned.has(d) || d === deckDev(); }
+function deckCommerce() {
+  try { return (window.Usion && Usion.commerce && typeof Usion.commerce.purchase === "function") ? Usion.commerce : null; } catch (_) { return null; }
+}
+// The deck a seat's cards are drawn in.
+function deckOfSeat(seat) {
+  if (!online) return seat === mySeat ? deck : "";          // local table: me against bots
+  const id = roomPlayerIds[seat];
+  if (id == null) return "";
+  if (id === myId) return deck;
+  if (srvMode) { const m = srvView && srvView.room && srvView.room.decks; return deckOk(m && m[id]); }
+  return deckOk(playerMeta[id] && playerMeta[id].deck);
+}
+function markDeck(el, d) { if (!el) return; if (d) el.dataset.deck = d; else delete el.dataset.deck; }
 function applySkin(s) {
   skin = (s === "red") ? "red" : "green";
   document.body.classList.toggle("skin-red", skin === "red");
   try { localStorage.setItem("mp_skin", skin); } catch (e) {}
+  buildSkinPicker();
 }
+function setDeck(d) {
+  d = deckOk(d);
+  if (!deckMayWear(d)) d = "";
+  const changed = d !== deck;
+  deck = d;
+  if (d) ["face", "back"].forEach(k => { const im = new Image(); im.src = "assets/skins/" + deckTable()[d].dir + "/" + k + ".webp"; });
+  try { localStorage.setItem("mp_deck", d); } catch (e) {}
+  buildSkinPicker();
+  if (!changed) return;
+  // Tell the table: the server keeps it on our profile, the relay hears our player_info.
+  try {
+    if (srvMode && srv && srv.connected) srv.emit("deck", { deck: d });
+    else if (online && myId != null && typeof sendPlayerInfo === "function") sendPlayerInfo();
+  } catch (_) {}
+  try { render(); } catch (_) {}
+}
+function deckApplyOwned(r) {
+  ((r && r.owned) || []).forEach(g => { const m = /^deck:([a-z]+)$/.exec(g); if (m && deckTable()[m[1]]) deckOwned.add(m[1]); });
+}
+// After Usion.init: read what this account owns; drop a saved deck it doesn't.
+function loadDecks() {
+  const c = deckCommerce();
+  if (!c) { if (!deckMayWear(deck)) setDeck(""); return; }
+  Promise.resolve(c.getState()).then(st => {
+    deckApplyOwned(st);
+    const p = st && st.pendingOrder;
+    if (p && p.status === "charged" && /^deck_/.test(p.productId || "")) return Promise.resolve(c.resume()).then(deckApplyOwned);
+  }).then(() => { if (!deckMayWear(deck)) setDeck(""); else buildSkinPicker(); })
+    .catch(() => { if (!deckMayWear(deck)) setDeck(""); });
+}
+function buyDeck(id) {
+  if (deckBusy) return;
+  const c = deckCommerce();
+  if (!c) { toast(t("deckOff")); return; }
+  deckBusy = id; buildSkinPicker();
+  const done = () => { deckBusy = ""; buildSkinPicker(); };
+  const pid = "deck_" + id;
+  Promise.resolve(c.getState()).then(st => {
+    deckApplyOwned(st);
+    if (deckOwned.has(id)) return;
+    const prod = st && st.ready && st.catalog && (st.catalog.products || []).find(p => p.id === pid);
+    if (!prod) throw new Error("no_product");
+    return Promise.resolve(c.purchase(pid)).then(deckApplyOwned);
+  }).then(() => {
+    done();
+    if (deckOwned.has(id)) { setDeck(id); toast(t("deckBought", t(deckTable()[id].name))); }
+    else toast(t("deckRetry"));
+  }).catch(e => {
+    if (e && (e.code === "CANCELLED" || e.message === "User cancelled")) { done(); return; }
+    // A finished purchase may have lost its answer: read ownership before saying so.
+    Promise.resolve(c.getState()).then(deckApplyOwned).catch(() => {}).then(() => {
+      done();
+      if (deckOwned.has(id)) setDeck(id); else toast(t("deckRetry"));
+    });
+  });
+}
+function buildSkinPicker() {
+  const p = document.getElementById("skinPicker");
+  if (!p || !deckOwned) return;   // applyLang() can call this before the vars above are set
+  const tables = [["green", "skinGreen", "linear-gradient(160deg,#1a6b46,#082f1f)"], ["red", "skinRed", "linear-gradient(160deg,#8a2433,#380b13)"]];
+  const decks = deckTable();
+  let h = "<h4>" + t("skinTable") + '</h4><div class="skin-row">';
+  tables.forEach(([id, key, bg]) => {
+    h += '<button type="button" class="skin-opt' + (skin === id ? " on" : "") + '" data-table="' + id + '">' +
+      '<span class="skin-swatch" style="background:' + bg + '"></span>' + t(key) + "</button>";
+  });
+  h += "</div><h4>" + t("skinDeck") + '</h4><p class="skin-note">' + t("deckNote") + '</p><div class="skin-row">';
+  [""].concat(Object.keys(decks)).forEach(id => {
+    const thumb = !id ? '<span class="skin-thumb classic"></span>'
+      : '<span class="skin-thumb" style="background-image:url(assets/skins/' + decks[id].dir + '/back.webp)"></span>';
+    const tag = deck === id ? '<span class="skin-tag on">✓</span>'
+      : deckMayWear(id) ? '<span class="skin-tag">' + t("deckUse") + "</span>"
+      : '<span class="skin-tag price' + (deckBusy === id ? " busy" : "") + '">' + decks[id].price.toLocaleString("en-US") + "₮</span>";
+    h += '<button type="button" class="skin-opt' + (deck === id ? " on" : "") + '" data-deck="' + id + '">' + thumb +
+      "<span>" + t(id ? decks[id].name : "deckClassic") + "</span>" + tag + "</button>";
+  });
+  p.innerHTML = h + "</div>";
+}
+function openSkinPicker() { skinOpen = true; buildSkinPicker(); document.getElementById("skinPicker").classList.add("show"); }
+function closeSkinPicker() { skinOpen = false; document.getElementById("skinPicker").classList.remove("show"); }
+try { skin = localStorage.getItem("mp_skin") || "green"; } catch (e) {}
+try { deck = deckOk(deckDev() || localStorage.getItem("mp_deck")); } catch (e) {}
 applySkin(skin);
-document.getElementById("skinToggle").addEventListener("click", () => applySkin(skin === "green" ? "red" : "green"));
+setDeck(deck);   // shown at once; loadDecks() drops it if this account doesn't own it
+document.getElementById("skinToggle").addEventListener("click", (e) => { e.stopPropagation(); skinOpen ? closeSkinPicker() : openSkinPicker(); });
+document.getElementById("skinPicker").addEventListener("click", (e) => {
+  e.stopPropagation();
+  const b = e.target.closest(".skin-opt");
+  if (!b) return;
+  if (b.dataset.table) applySkin(b.dataset.table);
+  else if (b.dataset.deck != null) {
+    const id = deckOk(b.dataset.deck);
+    if (deckMayWear(id)) setDeck(id); else buyDeck(id);
+  }
+});
+document.addEventListener("click", () => { if (skinOpen) closeSkinPicker(); });
 
 // ── Quick chat (emoji reactions + canned phrases) ────────
 // A tap sends a realtime "reaction" broadcast and pops a bubble over the
@@ -2469,7 +2631,7 @@ function srvConnect() {
   if (srv) return srv;
   srv = window.io({
     // Read on every (re)connect: the Usion token is re-minted hourly.
-    auth: function (cb) { cb({ token: tourAuthToken(), name: myName || "", avatar: myAvatar || "" }); },
+    auth: function (cb) { cb({ token: tourAuthToken(), name: myName || "", avatar: myAvatar || "", deck: deck || "" }); },
     transports: ["websocket", "polling"],
   });
   srv.on("state", srvApply);
@@ -3077,6 +3239,7 @@ if (window.Usion && Usion.init) {
       if (config.userAvatar) myAvatar = normalizeAvatar(config.userAvatar);
       if (config.playerIds) roomPlayerIds = config.playerIds.slice();   // platform-provided roster (playerIds[0] = host)
       playerMeta[myId] = { name: myName || t("you"), avatar: myAvatar };
+      loadDecks();   // which card decks this account owns (fire-and-forget)
       presentIds.add(myId);
       loadStats(); // fire-and-forget; never block init/render
       syncClock(); // the tournament's clock offset (fire-and-forget)
@@ -4193,6 +4356,13 @@ function supDecorate(el) {
   if (badge && badge.classList.contains("sup-badge")) badge.textContent = tier >= 0 ? SUP_TIERS[tier][1] : "";
 }
 function supRedecorate() { document.querySelectorAll("[data-sup-id]").forEach(supDecorate); }
+// Result scoreboards: same rank colour + badge as the name at the table.
+function supTagName(el, id) {
+  if (!el) return;
+  el.setAttribute("data-sup-id", id || "");
+  supDecorate(el);
+  if (id) supWantRanks([id]);
+}
 function supWantRanks(ids) {
   if (!supAsked) return;
   const now = Date.now();
@@ -4343,7 +4513,7 @@ function stopLocalRound() {
 // fires on join, on every (re)join of a peer, and on each ready toggle, so the
 // match length reaches late arrivals without a channel of its own.
 function sendPlayerInfo() {
-  const info = { name: myName || t("you"), avatar: myAvatar || null, ready: myReady };
+  const info = { name: myName || t("you"), avatar: myAvatar || null, ready: myReady, deck: deck || "" };
   if (!openTable && isHostPlayer()) info.loseAt = loseAt;
   Usion.game.realtime("player_info", info);
 }
@@ -5626,7 +5796,8 @@ function onNetRealtime(data) {
     const previous = playerMeta[data.player_id] || {};
     playerMeta[data.player_id] = {
       name: (typeof d.name === "string" && d.name) ? d.name : previous.name,
-      avatar: normalizeAvatar(d.avatar)
+      avatar: normalizeAvatar(d.avatar),
+      deck: deckOk(d.deck)
     };
     if (typeof d.ready === "boolean") lobbyReady[data.player_id] = d.ready;   // waiting-room only
     // A player_info broadcast is live proof the sender is in the room right now —
@@ -7007,7 +7178,9 @@ function tourTablePath(ctx, watch = false) {
   return "/table?startsAt=" + ctx.startsAt + "&stage=" + ctx.stage + "&table=" + ctx.table + (watch ? "&watch=1" : "");
 }
 function tourTableCommand(ctx, kind, move) {
-  return tourServerRequest("/table", "POST", { startsAt: ctx.startsAt, stage: ctx.stage, table: ctx.table, ...move, kind });
+  // A join (also the heartbeat) carries our card deck, so the table sees it.
+  const extra = kind === "join" ? { deck: deck || "" } : {};
+  return tourServerRequest("/table", "POST", { startsAt: ctx.startsAt, stage: ctx.stage, table: ctx.table, ...move, ...extra, kind });
 }
 function tourApplyTable(ctx, state) {
   if (tourCtx !== ctx || !state || state.version < (ctx.version ?? -1)) return;

@@ -122,7 +122,9 @@ function tableView(table, userId, now) {
   return {
     version: table.version,
     seats: table.players.map((player, i) => ({ ...player, here: fresh(table.seen[i], now) })),
-    room: { deadline: Math.max(0, table.deadline - now), connected: game?.players.map(p => fresh(table.seen[table.ids.indexOf(p.id)], now)) },
+    room: { deadline: Math.max(0, table.deadline - now), connected: game?.players.map(p => fresh(table.seen[table.ids.indexOf(p.id)], now)),
+      // Each player's card deck (a cosmetic): everyone draws your cards in yours.
+      decks: Object.fromEntries((table.decks || []).map(d => [d.id, d.deck])) },
     result: table.result, game, viewers: (table.viewers || []).filter(view => view.at > now - VIEW_TTL_MS).length,
     reactions: seated ? (table.reactions || []).filter(reaction => reaction.at > now - 5000) : [],
   };
@@ -210,6 +212,14 @@ export function createTournamentTables(repo) {
       }
       const index = current.ids.indexOf(userId);
       if (index < 0) return { error: 'not_seated' };
+      // Every join heartbeat carries the player's card deck; a change is saved with it.
+      if (command.kind === 'join' && typeof command.deck === 'string') {
+        const deck = /^[a-z]{1,12}$/.test(command.deck) ? command.deck : '';
+        // A list, not an object keyed by user id: Mongo field names must not hold '.' or '$'.
+        const before = current.decks || [];
+        const was = before.find(d => d.id === userId)?.deck || '';
+        if (deck !== was) current.decks = before.filter(d => d.id !== userId).concat(deck ? [{ id: userId, deck }] : []);
+      }
       if (current.result) return respond(false, command.kind === 'join' ? undefined : 'table_closed');
       const due = current.nextAt !== null && current.nextAt <= now;
       if (due) {

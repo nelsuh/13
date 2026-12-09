@@ -9,6 +9,9 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY index.html rules.js script.js style.css ./
 COPY assets/sfx/ ./assets/sfx/
+COPY assets/skins/night-steppe/*.webp ./assets/skins/night-steppe/
+COPY assets/skins/felt-craft/*.webp ./assets/skins/felt-craft/
+COPY assets/skins/neon-city/*.webp ./assets/skins/neon-city/
 # The whole folder (tests are left out by .dockerignore): a list of files here
 # missed server/schedule.mjs on 2026-11-28 and every deploy since crashed on start.
 COPY server/ ./server/

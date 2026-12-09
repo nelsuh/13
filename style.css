@@ -294,12 +294,12 @@ body.has-side-seats .turn-line {
   font-size: 12px;                 /* base; children use em */
   border-radius: 9px;
   background: linear-gradient(158deg, #ffffff 0%, var(--cream) 70%, #ece3cc 100%);
-  color: var(--ink);
+  color: var(--card-ink, var(--ink));
   box-shadow: 0 3px 8px rgba(0,0,0,.45), inset 0 0 0 1px rgba(0,0,0,.06);
   border: 1.5px solid transparent;
   overflow: hidden;
 }
-.card.red { color: var(--suit-red); }
+.card.red { color: var(--card-red, var(--suit-red)); }
 .card .corner { position: absolute; display: flex; flex-direction: column; align-items: center; line-height: .82; font-weight: 800; }
 .card .corner.tl { top: .35em; left: .42em; }
 .card .corner.br { bottom: .35em; right: .42em; transform: rotate(180deg); }
@@ -1151,3 +1151,64 @@ body.spectating .skin-toggle, body.spectating .chat-toggle, body.spectating .voi
 .sup-unavail { display: none; font-size: 13px; line-height: 1.5; color: var(--text-dim); text-align: center; margin: 0; }
 #supportOverlay.no-donate .sup-unavail { display: block; }
 #supportOverlay.no-donate .sup-amounts, #supportOverlay.no-donate .sup-custom { display: none; }
+.sb-row .sup-badge { font-size: 13px; margin-right: -4px; }
+
+/* ── Card decks (bought in the skin picker) — script.js markDeck() puts each
+   player's deck on their hand, their seat's fanned backs and their plays on the
+   table, so everyone sees your cards in your deck. The face picture sits under
+   the code-drawn rank/suit. Corners of the pictures are transparent, so a
+   base colour under each keeps the card's own rounded corner solid. */
+[data-deck="steppe"] { --card-ink: #1f2a5a; --card-red: #d94f5c; --deck-edge: #8fa3d6; }
+[data-deck="felt"]   { --card-ink: #3a2a22; --card-red: #c4502f; --deck-edge: #e8d9bd; }
+[data-deck="neon"]    { --card-ink: #4fe3ff; --card-red: #ff4fa3; --deck-edge: #ff4fa3; }
+[data-deck="steppe"] .card { background: url(assets/skins/night-steppe/face.webp?v=2) center / 100% 100% no-repeat, #f4ecdc; }
+[data-deck="felt"] .card   { background: url(assets/skins/felt-craft/face.webp?v=2) center / 100% 100% no-repeat, #efe4cf; }
+[data-deck="neon"] .card    { background: url(assets/skins/neon-city/face.webp?v=2) center / 100% 100% no-repeat, #140a1c; }
+[data-deck="neon"] .card .corner, [data-deck="neon"] .card .pip { text-shadow: 0 0 6px currentColor; }
+[data-deck="steppe"] .mini-back { background: url(assets/skins/night-steppe/back.webp) center / cover, #101a3c; }
+[data-deck="felt"] .mini-back   { background: url(assets/skins/felt-craft/back.webp) center / cover, #a8432b; }
+[data-deck="neon"] .mini-back    { background: url(assets/skins/neon-city/back.webp) center / cover, #12061e; }
+[data-deck] .mini-back { border-color: var(--deck-edge, var(--gold-deep)); }
+
+.skin-picker {
+  position: fixed; top: calc(var(--safe-top) + 46px); left: max(28px, calc(var(--safe-left) + 8px)); z-index: 71;
+  width: min(300px, calc(100vw - 40px));
+  background: var(--panel-2);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  border: 1px solid var(--gold-deep); border-radius: 16px;
+  padding: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.55);
+  opacity: 0; transform: translateY(-8px) scale(.96); transform-origin: top left;
+  pointer-events: none; transition: opacity .18s, transform .18s;
+}
+.skin-picker.show { opacity: 1; transform: translateY(0) scale(1); pointer-events: auto; }
+.skin-picker h4 {
+  font-family: "Noto Serif", serif; font-size: 11px; font-weight: 800; letter-spacing: 1px;
+  color: var(--gold-hi); margin: 0 0 8px;
+}
+.skin-row { display: flex; gap: 8px; }
+.skin-row + h4 { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.skin-opt {
+  flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: 5px;
+  padding: 6px 2px; border-radius: 10px; cursor: pointer;
+  border: 1.5px solid transparent; background: rgba(255,255,255,.05);
+  color: var(--text); font-size: 10.5px; font-weight: 700; line-height: 1.15; text-align: center;
+}
+.skin-opt.on { border-color: var(--gold); background: rgba(212,175,55,.14); }
+.skin-opt:active { transform: scale(.95); }
+.skin-swatch { width: 100%; height: 26px; border-radius: 7px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.15); }
+.skin-thumb {
+  width: 44px; aspect-ratio: 5 / 7; border-radius: 5px; box-shadow: 0 2px 6px rgba(0,0,0,.45);
+  background: center / cover no-repeat;
+}
+.skin-thumb.classic {
+  background:
+    repeating-linear-gradient(45deg, rgba(212,175,55,.5) 0 2px, rgba(212,175,55,0) 2px 5px),
+    linear-gradient(160deg, var(--back-1), var(--back-2));
+  border: 1px solid var(--gold-deep);
+}
+body.tour-open .skin-picker, body.sup-open .skin-picker, body.spectating .skin-picker { display: none; }
+.skin-note { font-size: 10.5px; line-height: 1.3; color: var(--text-dim); margin: -3px 0 8px; }
+.skin-tag { font-size: 10px; font-weight: 800; color: var(--text-dim); }
+.skin-tag.on { color: var(--gold-hi); }
+.skin-tag.price { color: var(--ink); background: linear-gradient(180deg, var(--gold-hi), var(--gold)); border-radius: 999px; padding: 1px 7px; }
+.skin-tag.price.busy { opacity: .5; }

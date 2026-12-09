@@ -1,0 +1,29 @@
+{
+  "version": "v1",
+  "products": [
+    {
+      "id": "deck_felt",
+      "name": "13 · Эсгий хөзөр / Felt deck",
+      "amount": 500,
+      "grants": [
+        "deck:felt"
+      ]
+    },
+    {
+      "id": "deck_steppe",
+      "name": "13 · Шөнийн тал хөзөр / Night steppe deck",
+      "amount": 500,
+      "grants": [
+        "deck:steppe"
+      ]
+    },
+    {
+      "id": "deck_neon",
+      "name": "13 · Неон хот хөзөр / Neon city deck",
+      "amount": 500,
+      "grants": [
+        "deck:neon"
+      ]
+    }
+  ]
+}

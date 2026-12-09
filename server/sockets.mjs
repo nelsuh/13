@@ -2,8 +2,9 @@
 // the game talks to its own origin (13.games.usions.com) — no CORS, and Caddy
 // proxies the websocket as it is.
 //
-// Handshake: auth = { token, name, avatar }. The player id comes ONLY from
-// Usion's verify-token; name/avatar are display text the client supplies.
+// Handshake: auth = { token, name, avatar, deck }. The player id comes ONLY from
+// Usion's verify-token; name/avatar/deck are display data the client supplies
+// (the card deck is a cosmetic the phone sends because it owns it).
 //
 // client → server                         server → client
 //   open:join                               state   { room, game }  (per player)
@@ -13,10 +14,13 @@
 //   move         { kind, cards, moveNo }
 //   leave
 //   react        { kind, value }  (chat / emoji, relayed to the table)
+//   deck         { deck }         (card deck changed; shown to the table)
 import { Server } from 'socket.io';
 import { createRooms } from './rooms.mjs';
 
 const ROOM_ID = /^[A-Za-z0-9_\-:.]{1,120}$/;
+const DECK = /^[a-z]{1,12}$/;
+const deckOf = (d) => (DECK.test(String(d || '')) ? String(d) : '');
 
 export function attachSockets(httpServer, { identity, log = console, clock, onMatchOver, timing } = {}) {
   const io = new Server(httpServer, { serveClient: true, pingInterval: 10000, pingTimeout: 8000, maxHttpBufferSize: 16 * 1024 });
@@ -30,7 +34,7 @@ export function attachSockets(httpServer, { identity, log = console, clock, onMa
       const user = await identity.verify(auth.token);
       if (!user) return next(new Error('unauthorized'));
       socket.data.userId = user.id;
-      socket.data.profile = { name: String(auth.name || '').slice(0, 40), avatar: String(auth.avatar || '').slice(0, 500) };
+      socket.data.profile = { name: String(auth.name || '').slice(0, 40), avatar: String(auth.avatar || '').slice(0, 500), deck: deckOf(auth.deck) };
       next();
     } catch { next(new Error('usion_unavailable')); }
   });
@@ -67,6 +71,7 @@ export function attachSockets(httpServer, { identity, log = console, clock, onMa
     on('start', ({ loseAt }) => rooms.startInvite(id, { loseAt }));
     on('move', (d) => rooms.move(id, { kind: d.kind, cards: d.cards, moveNo: d.moveNo }));
     on('leave', () => { rooms.leave(id); socket.emit('state', { room: null, game: null }); return { ok: true }; });
+    on('deck', ({ deck }) => { rooms.setDeck(id, deckOf(deck)); return { ok: true }; });
     on('react', ({ kind, value }) => {
       if (typeof kind !== 'string' || kind.length > 20) return { error: 'bad' };
       rooms.relay(id, 'react', { kind, value: typeof value === 'string' ? value.slice(0, 80) : value });

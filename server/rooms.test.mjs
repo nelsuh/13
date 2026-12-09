@@ -56,6 +56,17 @@ test('open: the first player gets a table of bots and a dealt hand at once', () 
   assert.equal(s.game.players.filter(p => p.isBot).length, 3);
 });
 
+test("open: each player's card deck reaches everyone at the table, and a change is broadcast", () => {
+  const w = world();
+  w.rooms.connect('u1', { name: 'Ann', deck: 'neon' }); w.rooms.joinOpen('u1');
+  w.join('u2'); w.rooms.joinOpen('u2');
+  assert.deepEqual(w.last('u2').room.decks, { u1: 'neon' }, "Bob sees Ann's neon deck; classic players are left out");
+  w.rooms.setDeck('u2', 'felt');
+  assert.deepEqual(w.last('u1').room.decks, { u1: 'neon', u2: 'felt' }, "Ann hears Bob's new deck at once");
+  w.rooms.setDeck('u1', '');
+  assert.deepEqual(w.last('u2').room.decks, { u2: 'felt' }, 'back to classic');
+});
+
 test('open: a second player takes over the lowest-scoring bot seat at the same table', () => {
   const w = world();
   w.join('u1'); w.rooms.joinOpen('u1');

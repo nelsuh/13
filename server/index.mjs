@@ -40,6 +40,8 @@ const STATIC = {
 };
 // Card sounds (script.js SFX_FILES).
 for (const f of ['place-1', 'place-2', 'place-3', 'place-4', 'slide-1', 'slide-2', 'slide-3', 'sweep-1', 'sweep-2', 'deal']) STATIC[`/assets/sfx/${f}.mp3`] = [`assets/sfx/${f}.mp3`, 'audio/mpeg'];
+// Card decks (script.js deckTable). Only the webp copies ship; the source PNGs stay on disk.
+for (const d of ['night-steppe', 'felt-craft', 'neon-city']) for (const k of ['face', 'back']) STATIC[`/assets/skins/${d}/${k}.webp`] = [`assets/skins/${d}/${k}.webp`, 'image/webp'];
 const DAY = 24 * 60 * 60 * 1000;
 
 export function createApp({ store, identity, notifier, leadMs = TOUR_REMIND_LEAD_MS, spreadMs = TOUR_REMIND_SPREAD_MS,
