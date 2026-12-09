@@ -165,6 +165,7 @@ const STR = {
     donateLabel: "Дэмжих",
     donateThanks: "Баярлалаа! Кофе чинь хүрлээ ☕",
     donateFail: "Хандив илгээж чадсангүй",
+    supPayReason: "13 тоглоомын хөгжүүлэгчийг дэмжих",
     supTitle: "Хөгжүүлэгчийг дэмжих",
     supSub: "Таны дэмжлэг тоглоомыг улам сайжруулна. Баярлалаа! 🤍",
     supBack: "Буцах",
@@ -435,6 +436,7 @@ const STR = {
     donateLabel: "Support",
     donateThanks: "Thank you! Your coffee arrived ☕",
     donateFail: "Could not send the donation",
+    supPayReason: "Support the developer of 13",
     supTitle: "Support the developer",
     supSub: "Your support keeps the game getting better. Thank you! 🤍",
     supBack: "Back",
@@ -3989,10 +3991,21 @@ async function menuInvite() {
 // Usions' own donation sheet (Usion.wallet.donate, no amount → the host offers
 // its amounts). The button exists only on hosts that report hostFeatures.donate.
 let donating = false;
-function canDonateHere() {
+function hostDonates() {
   try { return !!(window.Usion && Usion.wallet && typeof Usion.wallet.donate === "function" && Usion.wallet.canDonate()); }
   catch (_) { return false; }
 }
+// Apps before 1.6.45 have no donation sheet, but every app answers a plain
+// payment (Usion.wallet.requestPayment, settled at once so it reaches the
+// creator). Used only when the host says nothing about donations: donate:false
+// is a refusal (the game's own creator), not an old app.
+function hostTakesPayment() {
+  try {
+    return !!(window.Usion && Usion.wallet && typeof Usion.wallet.requestPayment === "function" &&
+      tourAuthToken() && !donateRefusedHere());
+  } catch (_) { return false; }
+}
+function canDonateHere() { return hostDonates() || hostTakesPayment(); }
 // A host that knows donations sends hostFeatures.donate explicitly; false then
 // means "not here" (the game's own creator, or a system service), not "too old".
 // Only an app that leaves the key out needs updating.
@@ -4241,7 +4254,15 @@ async function supDonate(amount) {
   if (give) give.disabled = true;
   const before = supTierIndex(sup.data ? sup.data.me.total : 0);
   try {
-    const res = await Usion.wallet.donate({ amount });
+    let res;
+    if (hostDonates()) res = await Usion.wallet.donate({ amount });
+    else {
+      const paid = await Usion.wallet.requestPayment(amount, t("supPayReason"), {
+        idempotencyKey: "sup:" + (myId || "anon") + ":" + Date.now().toString(36) + ":" + Math.random().toString(36).slice(2, 8),
+        autoSettle: true,
+      });
+      res = paid && paid.success ? { donated: true, amount, transactionId: paid.transactionId } : null;
+    }
     if (res && res.donated) {
       const got = Number(res.amount) || amount;
       const tx = res.transactionId ? String(res.transactionId) : "local:" + Date.now() + ":" + Math.random().toString(36).slice(2);
