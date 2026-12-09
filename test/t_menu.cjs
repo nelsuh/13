@@ -51,11 +51,24 @@ test("a chat invite skips the menu and goes straight to the waiting hall", async
   eq(c.sdk.room && c.sdk.room.id, w.roomId, "in the invite room");
 });
 
-test("Play vs bots: a private local table, you + 3 bots, no room joined", async () => {
+test("the menu offers the shop instead of bots; the shop opens and closes back to the menu", async () => {
+  const w = new World();
+  const c = launchSolo(w, "m3s", "Alice");
+  await w.advance(500);
+  eq(c.el("menuBotsBtn"), null, "no Play vs bots button");
+  c.click("menuShopBtn");
+  ok(shown(c, "shopOverlay"), "shop is up");
+  ok(!shown(c, "menuOverlay"), "menu hidden behind it");
+  c.click("shopBackBtn");
+  ok(!shown(c, "shopOverlay"), "shop closed");
+  ok(shown(c, "menuOverlay"), "back on the menu");
+});
+
+test("the bots table (online fallback): a private local table, you + 3 bots, no room joined", async () => {
   const w = new World();
   const c = launchSolo(w, "m3", "Alice");
   await w.advance(500);
-  c.click("menuBotsBtn");
+  c.run("menuPlayBots()");
   await w.advance(1500);
   const s = c.snap();
   ok(!shown(c, "menuOverlay"), "menu closed");
@@ -120,7 +133,7 @@ test("Invite a friend: closing the picker leaves you on the menu", async () => {
   ok(shown(c, "menuOverlay"), "still on the menu");
   eq(c.el("menuInviteBtn").disabled, false, "and the button works again");
   eq(c.snap().online, false);
-  c.click("menuBotsBtn");
+  c.run("menuPlayBots()");
   await w.advance(1000);
   eq(c.snap().dealActive, true, "can still pick another option");
 });

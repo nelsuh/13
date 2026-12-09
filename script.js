@@ -160,6 +160,9 @@ const STR = {
     playBots: "БОТТОЙ ТОГЛОХ",
     menuOnline: "Онлайн",
     menuBots: "Боттой тоглох",
+    shop: "Дэлгүүр",
+    shopBack: "Буцах",
+    deckInUse: "Сонгосон",
     menuInvite: "Найзаа урих",
     donateAria: "Хөгжүүлэгчид кофе авч өгөх",
     donateLabel: "Дэмжих",
@@ -444,6 +447,9 @@ const STR = {
     playBots: "PLAY VS BOTS",
     menuOnline: "Online",
     menuBots: "Play vs bots",
+    shop: "Shop",
+    shopBack: "Back",
+    deckInUse: "In use",
     menuInvite: "Invite a friend",
     donateAria: "Buy the developer a coffee",
     donateLabel: "Support",
@@ -793,7 +799,7 @@ function applyLang(lang) {
   set("lobbyTitle", "lobbyTitleInvite");   // enterLobby() swaps it for an open room
   set("startGameBtn", "startGame"); set("lobbyBotsBtn", "playBots");
   set("menuTitle", "title"); set("menuOnlineLabel", "menuOnline");
-  set("menuBotsLabel", "menuBots"); set("menuInviteLabel", "menuInvite"); set("menuTourLabel", "tourMenu"); set("tourPrizeTitle", "tourPrizeTitle"); set("tourBackLabel", "tourBack"); set("tourTitle", "tourTitle"); set("lobbyTourBtn", "tourBackToTour");
+  set("menuShopLabel", "shop"); set("shopTitle", "shop"); set("shopBackLabel", "shopBack"); set("menuInviteLabel", "menuInvite"); set("menuTourLabel", "tourMenu"); set("tourPrizeTitle", "tourPrizeTitle"); set("tourBackLabel", "tourBack"); set("tourTitle", "tourTitle"); set("lobbyTourBtn", "tourBackToTour");
   tourRenderMenuNotice();   // its text is in the language too
   set("lobbyLoseLabel", "loseLabel");
   set("winnerLabel", "winnerLabel"); set("playAgainBtn", "playAgain");
@@ -2192,6 +2198,7 @@ function buyDeck(id) {
 function buildSkinPicker() {
   const p = document.getElementById("skinPicker");
   if (!p || !deckOwned) return;   // applyLang() can call this before the vars above are set
+  renderShop();   // the shop and the menu's note show the same state
   const tables = [["green", "skinGreen", "linear-gradient(160deg,#1a6b46,#082f1f)"], ["red", "skinRed", "linear-gradient(160deg,#8a2433,#380b13)"]];
   const decks = deckTable();
   let h = "<h4>" + t("skinTable") + '</h4><div class="skin-row">';
@@ -2210,6 +2217,57 @@ function buildSkinPicker() {
       "<span>" + t(id ? decks[id].name : "deckClassic") + "</span>" + tag + "</button>";
   });
   p.innerHTML = h + "</div>";
+}
+// ── Shop (menu → Дэлгүүр): each deck with its back and two sample faces ──
+var shopOpen = false;
+function openShop() {
+  hideMenu();
+  shopOpen = true;
+  document.getElementById("shopOverlay").classList.add("show");
+  document.body.classList.add("shop-open");
+  renderShop();
+  loadDecks();   // ownership may have changed since launch (bought on another phone)
+}
+function closeShop() {
+  shopOpen = false;
+  document.getElementById("shopOverlay").classList.remove("show");
+  document.body.classList.remove("shop-open");
+  showMenu();
+}
+function renderShop() {
+  const note = document.getElementById("menuShopNote");
+  if (note && deckOwned) note.textContent = t(deck ? deckTable()[deck].name : "deckClassic");
+  const list = document.getElementById("shopList");
+  if (!list || !shopOpen) return;
+  document.getElementById("shopNote").textContent = t("deckNote");
+  const decks = deckTable();
+  list.innerHTML = "";
+  [""].concat(Object.keys(decks)).forEach(id => {
+    const row = document.createElement("div");
+    row.className = "shop-row" + (deck === id ? " on" : "");
+    const look = document.createElement("div");
+    look.className = "shop-look";
+    markDeck(look, id);
+    const back = document.createElement("span");
+    back.className = "mini-back shop-back";
+    look.appendChild(back);
+    look.appendChild(makeCardEl({ r: 14, s: 0 }));
+    look.appendChild(makeCardEl({ r: 13, s: 3 }));
+    const name = document.createElement("div");
+    name.className = "shop-name";
+    name.textContent = t(id ? decks[id].name : "deckClassic");
+    const b = document.createElement("button");
+    b.type = "button";
+    if (deck === id) { b.className = "shop-btn inuse"; b.textContent = "✓ " + t("deckInUse"); b.disabled = true; }
+    else if (deckMayWear(id)) { b.className = "shop-btn"; b.textContent = t("deckUse"); b.addEventListener("click", () => setDeck(id)); }
+    else {
+      b.className = "shop-btn price" + (deckBusy === id ? " busy" : "");
+      b.textContent = decks[id].price.toLocaleString("en-US") + "₮";
+      b.addEventListener("click", () => buyDeck(id));
+    }
+    row.appendChild(look); row.appendChild(name); row.appendChild(b);
+    list.appendChild(row);
+  });
 }
 function openSkinPicker() { skinOpen = true; buildSkinPicker(); document.getElementById("skinPicker").classList.add("show"); }
 function closeSkinPicker() { skinOpen = false; document.getElementById("skinPicker").classList.remove("show"); }
@@ -4131,7 +4189,8 @@ async function menuInvite() {
 (function wireMenu() {
   const on = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener("click", fn); };
   on("menuOnlineBtn", menuPlayOnline);
-  on("menuBotsBtn", menuPlayBots);
+  on("menuShopBtn", openShop);
+  on("shopBackBtn", closeShop);
   on("menuInviteBtn", menuInvite);
   on("donateBtn", openSupport);
   on("supBackBtn", closeSupport);

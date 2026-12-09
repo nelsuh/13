@@ -160,7 +160,10 @@ class Client {
         const menu = this.el("menuOverlay");
         if (!menu || !menu.classList.contains("show")) return;
         const pick = (this.sdk.launch && this.sdk.launch.pick) || (config && config.roomId ? "online" : "bots");
-        const ids = { online: "menuOnlineBtn", bots: "menuBotsBtn", invite: "menuInviteBtn" };
+        // The menu has no bots button any more (Дэлгүүр took its place), but the
+        // local bots table is still what a failed online start falls back to.
+        if (pick === "bots") { this.run("menuPlayBots()"); return; }
+        const ids = { online: "menuOnlineBtn", invite: "menuInviteBtn" };
         if (ids[pick]) this.click(ids[pick]);
       })
       .catch(e => { this.errors.push(e); });

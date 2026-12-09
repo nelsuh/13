@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700;800&family=Noto+Sans:wght@400;500;600;700;800&family=Noto+Serif:wght@700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=82">
+<link rel="stylesheet" href="style.css?v=83">
 </head>
 
 <body>
@@ -126,9 +126,9 @@
       <span class="menu-label" id="menuTourLabel">Тэмцээн</span>
     </button>
     <p class="menu-notice" id="menuTourNotice" hidden></p>
-    <button class="menu-btn" id="menuBotsBtn" type="button">
-      <span class="menu-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M9 13.5h.01M15 13.5h.01M9.5 17h5"/><circle cx="12" cy="3.5" r="1"/></svg></span>
-      <span class="menu-label" id="menuBotsLabel">Боттой тоглох</span>
+    <button class="menu-btn" id="menuShopBtn" type="button">
+      <span class="menu-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 8h14l-1.2 11.2a1 1 0 0 1-1 .8H7.2a1 1 0 0 1-1-.8z"/><path d="M9 10V7a3 3 0 0 1 6 0v3"/></svg></span>
+      <span class="menu-label"><span id="menuShopLabel">Дэлгүүр</span><small class="menu-sub" id="menuShopNote"></small></span>
     </button>
     <button class="menu-btn" id="menuInviteBtn" type="button">
       <span class="menu-ico" aria-hidden="true"><svg viewBox="0 0 24 24" class="fill"><circle cx="9" cy="8" r="3.5"/><circle cx="17" cy="9" r="2.8"/><path d="M2.5 20c0-4 2.9-6.5 6.5-6.5s6.5 2.5 6.5 6.5z"/><path d="M14.5 14.2c.8-.4 1.6-.6 2.5-.6 2.8 0 4.5 2.1 4.5 5.4V20h-5"/></svg></span>
@@ -186,6 +186,18 @@
       <summary id="tourRulesTitle">ДҮРЭМ</summary>
       <ul id="tourRulesList"></ul>
     </details>
+  </div>
+</div>
+
+<!-- Shop: card decks (Usions commerce), like daaluu's tile shop. Built by renderShop(). -->
+<div id="shopOverlay" class="overlay">
+  <div class="overlay-card tour-card shop-card">
+    <div class="tour-top">
+      <button class="tour-back" id="shopBackBtn" type="button">‹ <span id="shopBackLabel">Буцах</span></button>
+    </div>
+    <h2 class="tour-title" id="shopTitle">Дэлгүүр</h2>
+    <p class="shop-note" id="shopNote"></p>
+    <div class="shop-list" id="shopList"></div>
   </div>
 </div>
 
@@ -310,7 +322,7 @@
 <!-- Served by the 13 server itself; absent on a static host, and then the relay is used. -->
 <script src="/socket.io/socket.io.min.js"></script>
 <script src="rules.js?v=1"></script>
-<script src="script.js?v=123"></script>
+<script src="script.js?v=124"></script>
 
 </body>
 </html>

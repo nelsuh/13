@@ -1212,3 +1212,32 @@ body.tour-open .skin-picker, body.sup-open .skin-picker, body.spectating .skin-p
 .skin-tag.on { color: var(--gold-hi); }
 .skin-tag.price { color: var(--ink); background: linear-gradient(180deg, var(--gold-hi), var(--gold)); border-radius: 999px; padding: 1px 7px; }
 .skin-tag.price.busy { opacity: .5; }
+
+/* ── Shop (menu → Дэлгүүр) ── */
+.menu-label small.menu-sub { display: block; font-size: 12px; font-weight: 600; color: var(--text-dim); margin-top: 2px; }
+.menu-sub:empty { display: none !important; }
+.shop-card { padding-bottom: 22px; }
+.shop-note { font-size: 12.5px; line-height: 1.35; color: var(--text-dim); margin: 4px 0 12px; }
+.shop-list { display: flex; flex-direction: column; gap: 10px; }
+.shop-row {
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px;
+  padding: 10px 12px; border-radius: 16px;
+  background: rgba(255,255,255,.05); border: 1px solid rgba(212,175,55,.22);
+}
+.shop-row.on { border-color: var(--gold); background: rgba(212,175,55,.12); }
+.shop-look { display: flex; align-items: center; }
+.shop-look .shop-back { width: 44px; height: 62px; border-radius: 6px; margin: 0; }
+.shop-look .card { width: 44px; height: 62px; font-size: 11px; border-radius: 6px; margin-left: -12px; }
+.shop-look .card:nth-child(2) { transform: rotate(-4deg); }
+.shop-look .card:nth-child(3) { transform: rotate(5deg); }
+.shop-name { font-family: "Noto Serif", serif; font-size: 16px; font-weight: 800; color: var(--gold-hi); }
+.shop-btn {
+  min-width: 84px; padding: 9px 12px; border-radius: 999px; cursor: pointer;
+  font-size: 13px; font-weight: 800; color: var(--text);
+  border: 1px solid var(--line); background: rgba(255,255,255,.07);
+}
+.shop-btn.price { color: #2a1a04; border-color: #f4dc8c; background: linear-gradient(180deg, #efce72, #e2b44e); }
+.shop-btn.busy { opacity: .55; pointer-events: none; }
+.shop-btn.inuse { color: var(--gold-hi); border-color: transparent; background: none; cursor: default; }
+.shop-btn:active { transform: scale(.95); }
+body.shop-open .skin-toggle, body.shop-open .chat-toggle, body.shop-open .voice-toggle, body.shop-open .skin-picker { display: none !important; }
