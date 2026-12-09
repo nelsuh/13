@@ -185,6 +185,7 @@ const STR = {
     supNewTier: (tier) => "Шинэ цол: " + tier + "!",
     supPeekLine: "Хөгжүүлэгчийг дэмжигч 🤍",
     supUnavail: "Энд одоогоор дэмжих боломжгүй байна. Usion аппаа шинэчлээд дахин оролдоорой.",
+    supUnavailOwn: "Өөрийн бүтээсэн тоглоомдоо хандив өгөх боломжгүй. Бусад тоглогчид эндээс дэмжих боломжтой.",
     supPeekProfile: "Профайл үзэх",
     supPeekClose: "Хаах",
     supTiers: [
@@ -454,6 +455,7 @@ const STR = {
     supNewTier: (tier) => "New rank: " + tier + "!",
     supPeekLine: "Supports the developer 🤍",
     supUnavail: "Supporting isn't available here yet. Update the Usion app and try again.",
+    supUnavailOwn: "You can't donate to a game you created. Other players can support it from here.",
     supPeekProfile: "View profile",
     supPeekClose: "Close",
     supTiers: [
@@ -3991,6 +3993,14 @@ function canDonateHere() {
   try { return !!(window.Usion && Usion.wallet && typeof Usion.wallet.donate === "function" && Usion.wallet.canDonate()); }
   catch (_) { return false; }
 }
+// A host that knows donations sends hostFeatures.donate explicitly; false then
+// means "not here" (the game's own creator, or a system service), not "too old".
+// Only an app that leaves the key out needs updating.
+function donateRefusedHere() {
+  try { const hf = window.Usion && Usion.config && Usion.config.hostFeatures; return !!hf && hf.donate === false; }
+  catch (_) { return false; }
+}
+function supUnavailText() { return t(donateRefusedHere() ? "supUnavailOwn" : "supUnavail"); }
 // The sheet (ranks, top supporters) needs only a signed-in player; giving needs
 // the host's donation sheet. hostFeatures can arrive in a later INIT, so both
 // are checked again every few seconds.
@@ -4000,6 +4010,8 @@ function refreshDonate() {
   if (btn) btn.hidden = !canOpenSupport();
   const ov = document.getElementById("supportOverlay");
   if (ov) ov.classList.toggle("no-donate", !canDonateHere());
+  const un = document.getElementById("supUnavail");
+  if (un) un.textContent = supUnavailText();
 }
 setInterval(refreshDonate, 3000);
 function donateHearts(btn, n) {
@@ -4086,7 +4098,7 @@ function supRender() {
   const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
   set("supTitle", t("supTitle")); set("supSub", t("supSub")); set("supBackLabel", t("supBack"));
   set("supGiveBtn", t("supGive")); set("supTiersTitle", t("supTiersTitle")); set("supTiersHint", t("supTiersHint"));
-  set("supShowLabel", t("supShow")); set("supUnavail", t("supUnavail")); set("supTopTitle", t("supTopTitle")); set("supTopHint", t("supTopHint"));
+  set("supShowLabel", t("supShow")); set("supUnavail", supUnavailText()); set("supTopTitle", t("supTopTitle")); set("supTopHint", t("supTopHint"));
   const custom = document.getElementById("supCustom");
   if (custom) custom.placeholder = t("supCustom");
 
