@@ -1,5 +1,5 @@
 {
-  "version": "v1",
+  "version": "v2",
   "products": [
     {
       "id": "deck_felt",
@@ -23,6 +23,54 @@
       "amount": 500,
       "grants": [
         "deck:neon"
+      ]
+    },
+    {
+      "id": "table_royal",
+      "name": "13 · Хаан ширээ / Royal table",
+      "amount": 1000,
+      "grants": [
+        "table:royal"
+      ]
+    },
+    {
+      "id": "table_night",
+      "name": "13 · Шөнийн тал ширээ / Night steppe table",
+      "amount": 1000,
+      "grants": [
+        "table:night"
+      ]
+    },
+    {
+      "id": "table_ger",
+      "name": "13 · Гэрийн тааз ширээ / Ger table",
+      "amount": 1000,
+      "grants": [
+        "table:ger"
+      ]
+    },
+    {
+      "id": "table_jade",
+      "name": "13 · Хаш чулуу ширээ / Jade table",
+      "amount": 1000,
+      "grants": [
+        "table:jade"
+      ]
+    },
+    {
+      "id": "table_neon",
+      "name": "13 · Неон клуб ширээ / Neon club table",
+      "amount": 1000,
+      "grants": [
+        "table:neon"
+      ]
+    },
+    {
+      "id": "table_frost",
+      "name": "13 · Мөнгөн цас ширээ / Frost table",
+      "amount": 1000,
+      "grants": [
+        "table:frost"
       ]
     }
   ]

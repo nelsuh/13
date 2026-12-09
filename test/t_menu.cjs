@@ -13,6 +13,7 @@ function launchSolo(w, id, name, extra) {
   return c;
 }
 const shown = (c, id) => c.el(id).classList.contains("show");
+function launchSoloLater(w, id, name) { return w.add(id, name, { mode: "single", roomId: "standalone_" + id, pick: "none" }); }
 
 test("a no-invite launch stops on the menu: nothing dealt, nothing joined", async () => {
   const w = new World();
@@ -62,6 +63,35 @@ test("the menu offers the shop instead of bots; the shop opens and closes back t
   c.click("shopBackBtn");
   ok(!shown(c, "shopOverlay"), "shop closed");
   ok(shown(c, "menuOverlay"), "back on the menu");
+});
+
+// A fake Usions commerce that owns `owned` (grants like "deck:neon").
+function fakeCommerce(c, owned) {
+  c.run("Usion.commerce = { getState: function () { return Promise.resolve({ ready: true, owned: " + JSON.stringify(owned) +
+    ", catalog: { products: [] } }); }, purchase: function () { return Promise.reject(new Error('x')); }, resume: function () { return Promise.resolve({}); } };");
+}
+
+test("a saved deck and table stay on while ownership loads, then stay only if owned", async () => {
+  const w = new World();
+  const own = launchSoloLater(w, "m8", "Alice");
+  const not = launchSoloLater(w, "m9", "Bob");
+  for (const c of [own, not]) {
+    c.run('shopKnown = false; setDeck("neon"); setLook("royal");');
+    eq(c.read("deck"), "neon", "shown at once, before ownership is known");
+    eq(c.read("document.body.dataset.table"), "royal");
+  }
+  fakeCommerce(own, ["deck:neon", "table:royal"]);
+  fakeCommerce(not, []);
+  for (const c of [own, not]) c.start({ userId: c.id, userName: c.id, roomId: "standalone_" + c.id, playerIds: [c.id] });
+  await w.advance(1500);
+  eq(own.read("deck"), "neon", "an owned deck survives");
+  eq(own.read("document.body.dataset.table"), "royal", "an owned table survives");
+  eq(not.read("deck"), "", "a deck nobody bought is taken off");
+  eq(not.read("document.body.dataset.table || ''"), "", "and so is the table");
+  own.click("menuShopBtn");
+  const heads = own.doc.querySelectorAll("#shopList .shop-h").map(h => h.textContent);
+  eq(heads.length, 2, "decks and tables");
+  eq(own.doc.querySelectorAll("#shopList .shop-row").length, 4 + 7, "classic + 3 decks, plain + 6 tables");
 });
 
 test("the bots table (online fallback): a private local table, you + 3 bots, no room joined", async () => {

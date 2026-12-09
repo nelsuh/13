@@ -161,8 +161,18 @@ const STR = {
     menuOnline: "Онлайн",
     menuBots: "Боттой тоглох",
     shop: "Дэлгүүр",
+    shopFoot: "Дэлгүүрээс худалдан авалт хийгээд хөгжүүлэгчээ дэмжээрэй ☕🤗",
     shopBack: "Буцах",
     deckInUse: "Сонгосон",
+    tableNote: "Ширээ зөвхөн таны дэлгэц дээр харагдана.",
+    tableClassic: "Энгийн (ногоон / улаан)",
+    tableBought: n => n + " ширээ таных боллоо!",
+    tableRoyal: "Хаан ширээ",
+    tableNight: "Шөнийн тал",
+    tableGer: "Гэрийн тааз",
+    tableJade: "Хаш чулуу",
+    tableNeon: "Неон клуб",
+    tableFrost: "Мөнгөн цас",
     menuInvite: "Найзаа урих",
     donateAria: "Хөгжүүлэгчид кофе авч өгөх",
     donateLabel: "Дэмжих",
@@ -448,8 +458,18 @@ const STR = {
     menuOnline: "Online",
     menuBots: "Play vs bots",
     shop: "Shop",
+    shopFoot: "Love the game? Grab something in the Shop and support the developer ☕🤗",
     shopBack: "Back",
     deckInUse: "In use",
+    tableNote: "Only you see your table.",
+    tableClassic: "Plain (green / red)",
+    tableBought: n => n + " table is yours!",
+    tableRoyal: "Royal",
+    tableNight: "Night steppe",
+    tableGer: "Ger",
+    tableJade: "Jade",
+    tableNeon: "Neon club",
+    tableFrost: "Frost",
     menuInvite: "Invite a friend",
     donateAria: "Buy the developer a coffee",
     donateLabel: "Support",
@@ -799,7 +819,7 @@ function applyLang(lang) {
   set("lobbyTitle", "lobbyTitleInvite");   // enterLobby() swaps it for an open room
   set("startGameBtn", "startGame"); set("lobbyBotsBtn", "playBots");
   set("menuTitle", "title"); set("menuOnlineLabel", "menuOnline");
-  set("menuShopLabel", "shop"); set("shopTitle", "shop"); set("shopBackLabel", "shopBack"); set("menuInviteLabel", "menuInvite"); set("menuTourLabel", "tourMenu"); set("tourPrizeTitle", "tourPrizeTitle"); set("tourBackLabel", "tourBack"); set("tourTitle", "tourTitle"); set("lobbyTourBtn", "tourBackToTour");
+  set("menuShopLabel", "shop"); set("menuShopFoot", "shopFoot"); set("shopTitle", "shop"); set("shopBackLabel", "shopBack"); set("menuInviteLabel", "menuInvite"); set("menuTourLabel", "tourMenu"); set("tourPrizeTitle", "tourPrizeTitle"); set("tourBackLabel", "tourBack"); set("tourTitle", "tourTitle"); set("lobbyTourBtn", "tourBackToTour");
   tourRenderMenuNotice();   // its text is in the language too
   set("lobbyLoseLabel", "loseLabel");
   set("winnerLabel", "winnerLabel"); set("playAgainBtn", "playAgain");
@@ -2097,29 +2117,46 @@ document.getElementById("playAgainBtn").addEventListener("click", () => {
   startDeal(randomSeed());
 });
 
-// ── Table colour (green ↔ red velvet) + card decks ──
-// The skin toggle opens a picker. The table colour is free and only yours.
-// Card decks are sold like daaluu's tile skins: Usions commerce products
-// deck_<id> granting deck:<id> (commerce-catalog.json). Each player's deck rides
-// with their seat (server: room.decks, relay: player_info.deck), so the cards
-// you hold, the backs others see of your hand and the cards you put on the
-// table all show in YOUR deck for everyone. Bots play classic.
+// ── Table colour (green ↔ red velvet), table pictures and card decks ──
+// The skin toggle opens a quick picker; the menu's Дэлгүүр is the full shop.
+// Both are sold like daaluu's skins, as Usions commerce products
+// (commerce-catalog.json):
+//   deck_<id>  → deck:<id>   card decks. Each player's deck rides with their seat
+//     (server: room.decks, relay: player_info.deck, tournament: join heartbeat),
+//     so the cards you hold, the backs others see and the cards you put on the
+//     table all show in YOUR deck for everyone. Bots play classic.
+//   table_<id> → table:<id>  table pictures (assets/table). Only you see yours;
+//     with none the free green / red colour shows.
 // buildSkinPicker() can run from applyLang() before this block, so the lists
 // live inside functions (no const TDZ) and the state is in vars.
-var skin = "green", deck = "", skinOpen = false, deckBusy = "", deckOwned = new Set();
+var skin = "green", deck = "", look = "", skinOpen = false, shopKnown = false, shopBusy = "", deckOwned = new Set(), lookOwned = new Set();
 function deckTable() {
   return {
-    felt:   { dir: "felt-craft",   price: 500,  name: "deckFeltCraft" },
+    felt:   { dir: "felt-craft",   price: 500, name: "deckFeltCraft" },
     steppe: { dir: "night-steppe", price: 500, name: "deckNightSteppe" },
     neon:   { dir: "neon-city",    price: 500, name: "deckNeonCity" },
   };
 }
-function deckOk(d) { return (typeof d === "string" && deckTable()[d]) ? d : ""; }   // "" = classic
-// Dev only: ?deck=<id> on localhost wears it without owning it.
-function deckDev() {
-  try { return /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? deckOk(new URLSearchParams(location.search).get("deck")) : ""; } catch (_) { return ""; }
+function lookTable() {
+  return {
+    royal: { price: 1000, name: "tableRoyal" },
+    night: { price: 1000, name: "tableNight" },
+    ger:   { price: 1000, name: "tableGer" },
+    jade:  { price: 1000, name: "tableJade" },
+    neon:  { price: 1000, name: "tableNeon" },
+    frost: { price: 1000, name: "tableFrost" },
+  };
 }
+function deckOk(d) { return (typeof d === "string" && deckTable()[d]) ? d : ""; }   // "" = classic
+function lookOk(d) { return (typeof d === "string" && lookTable()[d]) ? d : ""; }   // "" = green / red colour
+// Dev only: ?deck=<id> / ?table=<id> on localhost wears it without owning it.
+function devParam(name, ok) {
+  try { return /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? ok(new URLSearchParams(location.search).get(name)) : ""; } catch (_) { return ""; }
+}
+function deckDev() { return devParam("deck", deckOk); }
+function lookDev() { return devParam("table", lookOk); }
 function deckMayWear(d) { return !d || deckOwned.has(d) || d === deckDev(); }
+function lookMayUse(d) { return !d || lookOwned.has(d) || d === lookDev(); }
 function deckCommerce() {
   try { return (window.Usion && Usion.commerce && typeof Usion.commerce.purchase === "function") ? Usion.commerce : null; } catch (_) { return null; }
 }
@@ -2139,12 +2176,23 @@ function applySkin(s) {
   try { localStorage.setItem("mp_skin", skin); } catch (e) {}
   buildSkinPicker();
 }
+// A table picture covers the colour; picking a colour takes the picture off.
+// Until ownership is known (shopKnown), a saved choice is shown as it is;
+// dropUnowned() takes it off once we know this account doesn't own it.
+function setLook(d) {
+  d = lookOk(d);
+  if (shopKnown && !lookMayUse(d)) d = "";
+  look = d;
+  if (d) document.body.dataset.table = d; else delete document.body.dataset.table;
+  try { localStorage.setItem("mp_table", d); } catch (e) {}
+  buildSkinPicker();
+}
 function setDeck(d) {
   d = deckOk(d);
-  if (!deckMayWear(d)) d = "";
+  if (shopKnown && !deckMayWear(d)) d = "";
   const changed = d !== deck;
   deck = d;
-  if (d) ["face", "back"].forEach(k => { const im = new Image(); im.src = "assets/skins/" + deckTable()[d].dir + "/" + k + ".webp"; });
+  if (d && typeof Image === "function") ["face", "back"].forEach(k => { const im = new Image(); im.src = "assets/skins/" + deckTable()[d].dir + "/" + k + ".webp"; });
   try { localStorage.setItem("mp_deck", d); } catch (e) {}
   buildSkinPicker();
   if (!changed) return;
@@ -2155,56 +2203,75 @@ function setDeck(d) {
   } catch (_) {}
   try { render(); } catch (_) {}
 }
-function deckApplyOwned(r) {
-  ((r && r.owned) || []).forEach(g => { const m = /^deck:([a-z]+)$/.exec(g); if (m && deckTable()[m[1]]) deckOwned.add(m[1]); });
+function shopApplyOwned(r) {
+  ((r && r.owned) || []).forEach(g => {
+    const m = /^(deck|table):([a-z]+)$/.exec(g);
+    if (m && m[1] === "deck" && deckTable()[m[2]]) deckOwned.add(m[2]);
+    if (m && m[1] === "table" && lookTable()[m[2]]) lookOwned.add(m[2]);
+  });
 }
-// After Usion.init: read what this account owns; drop a saved deck it doesn't.
+function dropUnowned() {
+  shopKnown = true;
+  if (!deckMayWear(deck)) setDeck("");
+  if (!lookMayUse(look)) setLook("");
+  buildSkinPicker();
+}
+// After Usion.init (and on opening the shop): read what this account owns;
+// drop a saved deck or table it doesn't.
 function loadDecks() {
   const c = deckCommerce();
-  if (!c) { if (!deckMayWear(deck)) setDeck(""); return; }
+  if (!c) { dropUnowned(); return; }
   Promise.resolve(c.getState()).then(st => {
-    deckApplyOwned(st);
+    shopApplyOwned(st);
     const p = st && st.pendingOrder;
-    if (p && p.status === "charged" && /^deck_/.test(p.productId || "")) return Promise.resolve(c.resume()).then(deckApplyOwned);
-  }).then(() => { if (!deckMayWear(deck)) setDeck(""); else buildSkinPicker(); })
-    .catch(() => { if (!deckMayWear(deck)) setDeck(""); });
+    if (p && p.status === "charged" && /^(deck|table)_/.test(p.productId || "")) return Promise.resolve(c.resume()).then(shopApplyOwned);
+  }).then(dropUnowned, dropUnowned);
 }
-function buyDeck(id) {
-  if (deckBusy) return;
+// kind: "deck" | "table"
+function buyItem(kind, id) {
+  if (shopBusy) return;
   const c = deckCommerce();
   if (!c) { toast(t("deckOff")); return; }
-  deckBusy = id; buildSkinPicker();
-  const done = () => { deckBusy = ""; buildSkinPicker(); };
-  const pid = "deck_" + id;
+  const owned = kind === "deck" ? deckOwned : lookOwned;
+  const wear = () => { if (kind === "deck") setDeck(id); else setLook(id); };
+  const name = t(kind === "deck" ? deckTable()[id].name : lookTable()[id].name);
+  shopBusy = kind + ":" + id; buildSkinPicker();
+  const done = () => { shopBusy = ""; buildSkinPicker(); };
+  const pid = kind + "_" + id;
   Promise.resolve(c.getState()).then(st => {
-    deckApplyOwned(st);
-    if (deckOwned.has(id)) return;
+    shopApplyOwned(st);
+    if (owned.has(id)) return;
     const prod = st && st.ready && st.catalog && (st.catalog.products || []).find(p => p.id === pid);
     if (!prod) throw new Error("no_product");
-    return Promise.resolve(c.purchase(pid)).then(deckApplyOwned);
+    return Promise.resolve(c.purchase(pid)).then(shopApplyOwned);
   }).then(() => {
     done();
-    if (deckOwned.has(id)) { setDeck(id); toast(t("deckBought", t(deckTable()[id].name))); }
+    if (owned.has(id)) { wear(); toast(t(kind === "deck" ? "deckBought" : "tableBought", name)); }
     else toast(t("deckRetry"));
   }).catch(e => {
     if (e && (e.code === "CANCELLED" || e.message === "User cancelled")) { done(); return; }
     // A finished purchase may have lost its answer: read ownership before saying so.
-    Promise.resolve(c.getState()).then(deckApplyOwned).catch(() => {}).then(() => {
+    Promise.resolve(c.getState()).then(shopApplyOwned).catch(() => {}).then(() => {
       done();
-      if (deckOwned.has(id)) setDeck(id); else toast(t("deckRetry"));
+      if (owned.has(id)) wear(); else toast(t("deckRetry"));
     });
   });
 }
 function buildSkinPicker() {
   const p = document.getElementById("skinPicker");
-  if (!p || !deckOwned) return;   // applyLang() can call this before the vars above are set
+  if (!p || !deckOwned || !lookOwned) return;   // applyLang() can call this before the vars above are set
   renderShop();   // the shop and the menu's note show the same state
-  const tables = [["green", "skinGreen", "linear-gradient(160deg,#1a6b46,#082f1f)"], ["red", "skinRed", "linear-gradient(160deg,#8a2433,#380b13)"]];
-  const decks = deckTable();
-  let h = "<h4>" + t("skinTable") + '</h4><div class="skin-row">';
-  tables.forEach(([id, key, bg]) => {
-    h += '<button type="button" class="skin-opt' + (skin === id ? " on" : "") + '" data-table="' + id + '">' +
+  const colours = [["green", "skinGreen", "linear-gradient(160deg,#1a6b46,#082f1f)"], ["red", "skinRed", "linear-gradient(160deg,#8a2433,#380b13)"]];
+  const decks = deckTable(), looks = lookTable();
+  // Quick picker: the two free colours, then the table pictures you own.
+  let h = "<h4>" + t("skinTable") + '</h4><div class="skin-row skin-row-wrap">';
+  colours.forEach(([id, key, bg]) => {
+    h += '<button type="button" class="skin-opt' + (!look && skin === id ? " on" : "") + '" data-colour="' + id + '">' +
       '<span class="skin-swatch" style="background:' + bg + '"></span>' + t(key) + "</button>";
+  });
+  Object.keys(looks).filter(id => lookMayUse(id)).forEach(id => {
+    h += '<button type="button" class="skin-opt' + (look === id ? " on" : "") + '" data-look="' + id + '">' +
+      '<span class="skin-swatch" style="background:#222 url(assets/table/' + id + '.webp) center 40% / cover"></span>' + t(looks[id].name) + "</button>";
   });
   h += "</div><h4>" + t("skinDeck") + '</h4><p class="skin-note">' + t("deckNote") + '</p><div class="skin-row">';
   [""].concat(Object.keys(decks)).forEach(id => {
@@ -2212,13 +2279,13 @@ function buildSkinPicker() {
       : '<span class="skin-thumb" style="background-image:url(assets/skins/' + decks[id].dir + '/back.webp)"></span>';
     const tag = deck === id ? '<span class="skin-tag on">✓</span>'
       : deckMayWear(id) ? '<span class="skin-tag">' + t("deckUse") + "</span>"
-      : '<span class="skin-tag price' + (deckBusy === id ? " busy" : "") + '">' + decks[id].price.toLocaleString("en-US") + "₮</span>";
+      : '<span class="skin-tag price' + (shopBusy === "deck:" + id ? " busy" : "") + '">' + decks[id].price.toLocaleString("en-US") + "₮</span>";
     h += '<button type="button" class="skin-opt' + (deck === id ? " on" : "") + '" data-deck="' + id + '">' + thumb +
       "<span>" + t(id ? decks[id].name : "deckClassic") + "</span>" + tag + "</button>";
   });
   p.innerHTML = h + "</div>";
 }
-// ── Shop (menu → Дэлгүүр): each deck with its back and two sample faces ──
+// ── Shop (menu → Дэлгүүр): decks with their back and two sample faces, then tables ──
 var shopOpen = false;
 function openShop() {
   hideMenu();
@@ -2234,38 +2301,64 @@ function closeShop() {
   document.body.classList.remove("shop-open");
   showMenu();
 }
+function shopButton(inUse, mayUse, busy, price, use, buy) {
+  const b = document.createElement("button");
+  b.type = "button";
+  if (inUse) { b.className = "shop-btn inuse"; b.textContent = "✓ " + t("deckInUse"); b.disabled = true; }
+  else if (mayUse) { b.className = "shop-btn"; b.textContent = t("deckUse"); b.addEventListener("click", use); }
+  else { b.className = "shop-btn price" + (busy ? " busy" : ""); b.textContent = price.toLocaleString("en-US") + "₮"; b.addEventListener("click", buy); }
+  return b;
+}
+function shopHead(list, title, note) {
+  const h = document.createElement("h3");
+  h.className = "shop-h";
+  h.textContent = title;
+  list.appendChild(h);
+  const p = document.createElement("p");
+  p.className = "shop-note";
+  p.textContent = note;
+  list.appendChild(p);
+}
 function renderShop() {
   const note = document.getElementById("menuShopNote");
-  if (note && deckOwned) note.textContent = t(deck ? deckTable()[deck].name : "deckClassic");
+  if (note && deckOwned) note.textContent = t(deck ? deckTable()[deck].name : "deckClassic") + (look ? " · " + t(lookTable()[look].name) : "");
   const list = document.getElementById("shopList");
   if (!list || !shopOpen) return;
-  document.getElementById("shopNote").textContent = t("deckNote");
-  const decks = deckTable();
+  const decks = deckTable(), looks = lookTable();
   list.innerHTML = "";
+  shopHead(list, t("skinDeck"), t("deckNote"));
   [""].concat(Object.keys(decks)).forEach(id => {
     const row = document.createElement("div");
     row.className = "shop-row" + (deck === id ? " on" : "");
-    const look = document.createElement("div");
-    look.className = "shop-look";
-    markDeck(look, id);
+    const pic = document.createElement("div");
+    pic.className = "shop-look";
+    markDeck(pic, id);
     const back = document.createElement("span");
     back.className = "mini-back shop-back";
-    look.appendChild(back);
-    look.appendChild(makeCardEl({ r: 14, s: 0 }));
-    look.appendChild(makeCardEl({ r: 13, s: 3 }));
+    pic.appendChild(back);
+    pic.appendChild(makeCardEl({ r: 14, s: 0 }));
+    pic.appendChild(makeCardEl({ r: 13, s: 3 }));
     const name = document.createElement("div");
     name.className = "shop-name";
     name.textContent = t(id ? decks[id].name : "deckClassic");
-    const b = document.createElement("button");
-    b.type = "button";
-    if (deck === id) { b.className = "shop-btn inuse"; b.textContent = "✓ " + t("deckInUse"); b.disabled = true; }
-    else if (deckMayWear(id)) { b.className = "shop-btn"; b.textContent = t("deckUse"); b.addEventListener("click", () => setDeck(id)); }
-    else {
-      b.className = "shop-btn price" + (deckBusy === id ? " busy" : "");
-      b.textContent = decks[id].price.toLocaleString("en-US") + "₮";
-      b.addEventListener("click", () => buyDeck(id));
-    }
-    row.appendChild(look); row.appendChild(name); row.appendChild(b);
+    row.appendChild(pic); row.appendChild(name);
+    row.appendChild(shopButton(deck === id, deckMayWear(id), shopBusy === "deck:" + id, id ? decks[id].price : 0,
+      () => setDeck(id), () => buyItem("deck", id)));
+    list.appendChild(row);
+  });
+  shopHead(list, t("skinTable"), t("tableNote"));
+  [""].concat(Object.keys(looks)).forEach(id => {
+    const row = document.createElement("div");
+    row.className = "shop-row" + (look === id ? " on" : "");
+    const pic = document.createElement("div");
+    pic.className = "shop-table" + (id ? "" : " plain");
+    if (id) pic.style.backgroundImage = "url(assets/table/" + id + ".webp)";
+    const name = document.createElement("div");
+    name.className = "shop-name";
+    name.textContent = t(id ? looks[id].name : "tableClassic");
+    row.appendChild(pic); row.appendChild(name);
+    row.appendChild(shopButton(look === id, lookMayUse(id), shopBusy === "table:" + id, id ? looks[id].price : 0,
+      () => setLook(id), () => buyItem("table", id)));
     list.appendChild(row);
   });
 }
@@ -2273,17 +2366,20 @@ function openSkinPicker() { skinOpen = true; buildSkinPicker(); document.getElem
 function closeSkinPicker() { skinOpen = false; document.getElementById("skinPicker").classList.remove("show"); }
 try { skin = localStorage.getItem("mp_skin") || "green"; } catch (e) {}
 try { deck = deckOk(deckDev() || localStorage.getItem("mp_deck")); } catch (e) {}
+try { look = lookOk(lookDev() || localStorage.getItem("mp_table")); } catch (e) {}
 applySkin(skin);
-setDeck(deck);   // shown at once; loadDecks() drops it if this account doesn't own it
+setDeck(deck);   // shown at once; loadDecks() drops what this account doesn't own
+setLook(look);
 document.getElementById("skinToggle").addEventListener("click", (e) => { e.stopPropagation(); skinOpen ? closeSkinPicker() : openSkinPicker(); });
 document.getElementById("skinPicker").addEventListener("click", (e) => {
   e.stopPropagation();
   const b = e.target.closest(".skin-opt");
   if (!b) return;
-  if (b.dataset.table) applySkin(b.dataset.table);
+  if (b.dataset.colour) { setLook(""); applySkin(b.dataset.colour); }
+  else if (b.dataset.look) setLook(b.dataset.look);
   else if (b.dataset.deck != null) {
     const id = deckOk(b.dataset.deck);
-    if (deckMayWear(id)) setDeck(id); else buyDeck(id);
+    if (deckMayWear(id)) setDeck(id); else buyItem("deck", id);
   }
 });
 document.addEventListener("click", () => { if (skinOpen) closeSkinPicker(); });

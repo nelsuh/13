@@ -52,8 +52,8 @@ test('serves the game, and nothing but the game', async () => {
     assert.match(await page.text(), /usion-sdk\.js/);
     assert.equal((await fetch(s.base + '/script.js?v=85')).status, 200);
     for (const f of ['place-1', 'slide-3', 'sweep-2', 'deal']) assert.equal((await fetch(s.base + `/assets/sfx/${f}.mp3`)).status, 200, f);
-    for (const p of ['/assets/skins/night-steppe/face.webp', '/assets/skins/felt-craft/back.webp', '/assets/skins/neon-city/face.webp?v=2']) assert.equal((await fetch(s.base + p)).status, 200, p);
-    for (const p of ['/server/index.mjs', '/package.json', '/.git/config', '/test/run_all.cjs', '/../AGENTS.md', '/.env', '/assets/skins/felt-craft/face.png', '/assets/skins/PROMPTS.md'])
+    for (const p of ['/assets/skins/night-steppe/face.webp', '/assets/skins/felt-craft/back.webp', '/assets/skins/neon-city/face.webp?v=2', '/assets/table/royal.webp', '/assets/table/frost.webp']) assert.equal((await fetch(s.base + p)).status, 200, p);
+    for (const p of ['/server/index.mjs', '/package.json', '/.git/config', '/test/run_all.cjs', '/../AGENTS.md', '/.env', '/assets/skins/felt-craft/face.png', '/assets/skins/PROMPTS.md', '/assets/table/royal.png', '/assets/table/PROMPTS.md'])
       assert.equal((await fetch(s.base + p)).status, 404, p);
     assert.equal((await s.call('GET', '/healthz')).data.ok, true);
     assert.equal((await s.call('GET', '/health')).data.ok, true, 'the game host checks /health');

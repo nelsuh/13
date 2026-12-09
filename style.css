@@ -1241,3 +1241,29 @@ body.tour-open .skin-picker, body.sup-open .skin-picker, body.spectating .skin-p
 .shop-btn.inuse { color: var(--gold-hi); border-color: transparent; background: none; cursor: default; }
 .shop-btn:active { transform: scale(.95); }
 body.shop-open .skin-toggle, body.shop-open .chat-toggle, body.shop-open .voice-toggle, body.shop-open .skin-picker { display: none !important; }
+.menu-foot { margin: 14px 4px 0; font-size: 13px; line-height: 1.4; text-align: center; color: var(--text-dim); }
+
+/* ── Table pictures (assets/table/*.webp) — the whole screen is the table.
+   The picture has its own ring, so the drawn felt ring steps aside. ── */
+body[data-table="royal"] { background: #120206 url(assets/table/royal.webp) center 40% / cover no-repeat; }
+body[data-table="night"] { background: #05081a url(assets/table/night.webp) center 40% / cover no-repeat; }
+body[data-table="ger"]   { background: #2a0d05 url(assets/table/ger.webp) center 40% / cover no-repeat; }
+body[data-table="jade"]  { background: #031a0e url(assets/table/jade.webp) center 40% / cover no-repeat; }
+body[data-table="neon"]  { background: #07020d url(assets/table/neon.webp) center 40% / cover no-repeat; }
+body[data-table="frost"] { background: #3a4048 url(assets/table/frost.webp) center 40% / cover no-repeat; }
+body[data-table] .table-area::before { display: none; }
+.shop-h { font-family: "Noto Serif", serif; font-size: 13px; font-weight: 800; letter-spacing: 1px; color: var(--gold-hi); margin: 14px 2px 0; }
+.shop-h:first-child { margin-top: 2px; }
+.shop-list .shop-note { margin: 2px 2px 4px; }
+.shop-table {
+  width: 74px; height: 62px; border-radius: 9px; background: center 40% / cover no-repeat;
+  box-shadow: 0 3px 8px rgba(0,0,0,.45), inset 0 0 0 1px rgba(255,255,255,.12);
+}
+.shop-table.plain { background: linear-gradient(135deg, #1a6b46 0 50%, #8a2433 50% 100%); }
+.skin-row-wrap { flex-wrap: wrap; }
+.skin-row-wrap .skin-opt { flex: 1 1 calc(25% - 8px); min-width: 58px; }
+/* Frost is the one light table: the labels that sit straight on it get a dark backing. */
+body[data-table="frost"] .opp-name { background: rgba(16,20,28,.72); border-radius: 999px; padding: 1px 8px; }
+body[data-table="frost"] .opp-count, body[data-table="frost"] .me-bar, body[data-table="frost"] .table-label {
+  text-shadow: 0 1px 2px #000, 0 0 8px rgba(0,0,0,.85);
+}
