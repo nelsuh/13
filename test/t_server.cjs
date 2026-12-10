@@ -156,5 +156,33 @@ test("a whole match: results between hands, the champion screen, then the table 
   eq(a.errors.map(String), []);
 });
 
+test("a server table opens game-wide voice, one channel per table", async () => {
+  await boot();
+  const w = new World();
+  const a = player(w, "v1", "Alice"), b = player(w, "v2", "Bob");
+  [a, b].forEach(c => c.run(`
+    var voiceCalls = [], voiceListener = null;
+    Usion.call = {
+      isAvailable: () => true,
+      onChange: fn => { voiceListener = fn; },
+      onSpeaking: () => {},
+      micOn: opts => { voiceCalls.push(['on', opts]); var st = { on: true, channel: opts.channel, scope: opts.scope, status: 'connected', peers: [] }; voiceListener(st); return Promise.resolve(st); },
+      micOff: () => { voiceCalls.push(['off']); voiceListener({ on: false, status: 'idle' }); return Promise.resolve(); }
+    };
+  `));
+  await w.advance(300);
+  eq(a.el("voiceToggle").hidden, true, "no mic on the menu");
+  a.click("menuOnlineBtn");
+  ok(await waitFor(w, () => a.snap().gameStarted));
+  b.click("menuOnlineBtn");
+  ok(await waitFor(w, () => b.snap().gameStarted && a.snap().order.includes("v2")));
+  eq(a.el("voiceToggle").hidden, false, "the mic shows at a server table");
+  a.click("voiceToggle"); b.click("voiceToggle"); await w.advance(1);
+  eq(a.read("voiceCalls[0][1].scope"), "game", "no Usion room behind it → game scope");
+  eq(a.read("voiceCalls[0][1].channel"), b.read("voiceCalls[0][1].channel"), "the two phones share a channel");
+  eq(a.read("voiceOn"), true);
+  eq(a.errors.map(String), []);
+});
+
 if (require.main === module) run("SERVER").then(async r => { await shutdown(); process.exit(r.fails.length ? 1 : 0); });
 module.exports = { run: async () => { const r = await run("SERVER"); await shutdown(); return r; } };

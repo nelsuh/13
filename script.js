@@ -202,6 +202,10 @@ const STR = {
     supUnavailOwn: "Өөрийн бүтээсэн тоглоомдоо хандив өгөх боломжгүй. Бусад тоглогчид эндээс дэмжих боломжтой.",
     supPeekProfile: "Профайл үзэх",
     supPeekClose: "Хаах",
+    supPeekJoin: "Та ч бас дэмжигч болоорой 💛",
+    supPeekMore: "Дэмжлэгээ нэмэх 💛",
+    supTabGive: "Дэмжих",
+    supTabTop: "Дэмжигчид",
     supTiers: [
       ["Дэмжигч", "тэмдэг нэрийн хажууд · Дэмжигчдийн жагсаалтад нэр"],
       ["Идэвхтэй дэмжигч", "тэмдэг · Ногоон гэрэлтэх нэр"],
@@ -499,6 +503,10 @@ const STR = {
     supUnavailOwn: "You can't donate to a game you created. Other players can support it from here.",
     supPeekProfile: "View profile",
     supPeekClose: "Close",
+    supPeekJoin: "Become a supporter too 💛",
+    supPeekMore: "Support some more 💛",
+    supTabGive: "Support",
+    supTabTop: "Supporters",
     supTiers: [
       ["Supporter", "badge by your name · a place on the supporter list"],
       ["Active supporter", "badge · glowing green name"],
@@ -2695,7 +2703,7 @@ async function toggleVoice() {
   if (!online || !voiceJoined || !voiceRoomId) return;
   if (voicePending) return;
   const seq = ++voiceSeq;
-  const opts = { channel: voiceChannelFor(voiceRoomId), scope: openTable ? "game" : "room" };
+  const opts = { channel: voiceChannelFor(voiceRoomId), scope: openTable || srvMode ? "game" : "room" };
   voiceWanted = opts; voiceLastChannel = opts.channel; voiceBusy = voicePending = true; syncVoiceButton();
   try {
     const st = await v.micOn(opts);
@@ -2814,6 +2822,7 @@ function srvArmFallback(ms) {
 // The server never answered: play over the relay like before.
 function srvGiveUp() {
   srvFailed = true;
+  stopVoice(); voiceJoined = false; voiceRoomId = null;
   srvMode = false; srvWant = null;
   if (srv) { try { srv.close(); } catch (_) {} srv = null; }
   online = false; openTable = false;
@@ -2846,11 +2855,23 @@ function srvKeepOrder(prev, next) {
   return kept.concat(next.filter(c => !have.has(cardKey(c))));
 }
 
+// A server table (open table or tournament) has no Usion room behind it, so the
+// voice channel is named after the server's own table key, shared game-wide.
+function srvVoiceRoom(st) {
+  const key = st && st.room && st.room.key;
+  if (!key) return;
+  const id = "srv-" + key;
+  if (voiceRoomId === id && voiceJoined) return;
+  if (voiceRoomId && voiceRoomId !== id) stopVoice();
+  voiceRoomId = id; voiceJoined = true;
+  initNativeVoice();
+}
 function srvApply(st) {
   if (!srvMode || !st) return;
   const g = st.game;
   if (!g) return;                      // between tables; the connect handler asks again
   srvView = st;
+  srvVoiceRoom(st);
   if (srvFallbackTimer) { clearTimeout(srvFallbackTimer); srvFallbackTimer = null; }
   onlineOverlay.classList.remove("show");
   gameStarted = true;
@@ -4288,7 +4309,7 @@ async function menuInvite() {
   on("menuShopBtn", openShop);
   on("shopBackBtn", closeShop);
   on("menuInviteBtn", menuInvite);
-  on("donateBtn", openSupport);
+  on("donateBtn", function () { openSupport("give"); });
   on("supBackBtn", closeSupport);
   on("supGiveBtn", function () {
     const el = document.getElementById("supCustom");
@@ -4394,12 +4415,30 @@ function supProfile() {
   const me = tourMe();
   return { n: me.n, a: me.a && /^https:\/\//.test(me.a) ? me.a : undefined };
 }
-function openSupport() {
+// Two tabs keep the sheet short: «Дэмжих» (give + ranks) and «Дэмжигчид» (the board).
+let supTab = "give";
+let supBackToMenu = true;     // opened from the menu → back goes to the menu; from a table → back to the table
+function supSetTab(tab) {
+  supTab = tab === "top" ? "top" : "give";
+  [["give", "supTabGive", "supPaneGive"], ["top", "supTabTop", "supPaneTop"]].forEach(function (x) {
+    const on = x[0] === supTab, b = document.getElementById(x[1]), pane = document.getElementById(x[2]);
+    if (b) { b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); }
+    if (pane) pane.hidden = !on;
+  });
+  const card = document.querySelector("#supportOverlay .sup-card");
+  if (card) card.scrollTop = 0;
+}
+document.querySelectorAll("[data-sup-tab]").forEach(function (b) {
+  b.addEventListener("click", function () { supSetTab(b.getAttribute("data-sup-tab")); });
+});
+function openSupport(tab) {
   refreshDonate();
   if (!canOpenSupport()) return;
   const ov = document.getElementById("supportOverlay");
   if (!ov) return;
+  supBackToMenu = !!(menuOverlay && menuOverlay.classList.contains("show"));
   hideMenu();
+  supSetTab(typeof tab === "string" ? tab : "give");
   ov.classList.add("show");
   document.body.classList.add("sup-open");
   const card = ov.querySelector(".sup-card");
@@ -4411,7 +4450,7 @@ function closeSupport() {
   const ov = document.getElementById("supportOverlay");
   if (ov) ov.classList.remove("show");
   document.body.classList.remove("sup-open");
-  showMenu();
+  if (supBackToMenu) showMenu();
 }
 async function supLoad() {
   if (sup.loading) return;
@@ -4429,6 +4468,7 @@ function supRender() {
   const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
   set("supTitle", t("supTitle")); set("supSub", t("supSub")); set("supBackLabel", t("supBack"));
   set("supGiveBtn", t("supGive")); set("supTiersTitle", t("supTiersTitle")); set("supTiersHint", t("supTiersHint"));
+  set("supTabGive", t("supTabGive")); set("supTabTop", t("supTabTop"));
   set("supShowLabel", t("supShow")); set("supUnavail", supUnavailText()); set("supTopTitle", t("supTopTitle")); set("supTopHint", t("supTopHint"));
   const custom = document.getElementById("supCustom");
   if (custom) custom.placeholder = t("supCustom");
@@ -4550,10 +4590,13 @@ function supPeek(id, name) {
     '<div class="sup-peek-rank"><span class="sup-peek-ico">' + SUP_TIERS[tier][1] + '</span><span class="sup-pill sup-pill-' + cls + '">' + escapeHtml(supTierName(tier)) + "</span></div>" +
     '<p class="sup-peek-line">' + escapeHtml(t("supPeekLine")) + "</p>" +
     (canOpenPlayerProfile(id) ? '<button class="btn-confirm sup-peek-go" type="button">' + escapeHtml(t("supPeekProfile")) + "</button>" : "") +
+    (canOpenSupport() ? '<button class="sup-peek-join" type="button">' + escapeHtml(t(supTierOf(myId) >= 0 ? "supPeekMore" : "supPeekJoin")) + "</button>" : "") +
     '<button class="tour-secondary sup-peek-close" type="button">' + escapeHtml(t("supPeekClose")) + "</button>";
   box.querySelector(".sup-peek-ava").appendChild(makeAvatarEl(nm, meta.avatar, "sup-peek-avatar", false));
   const go = box.querySelector(".sup-peek-go");
   if (go) go.addEventListener("click", function () { ov.classList.remove("show"); window.Usion.user.openProfile(id); });
+  const join = box.querySelector(".sup-peek-join");
+  if (join) join.addEventListener("click", function () { ov.classList.remove("show"); openSupport("give"); });
   box.querySelector(".sup-peek-close").addEventListener("click", function () { ov.classList.remove("show"); });
   ov.classList.add("show");
 }

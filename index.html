@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700;800&family=Noto+Sans:wght@400;500;600;700;800&family=Noto+Serif:wght@700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=85">
+<link rel="stylesheet" href="style.css?v=86">
 </head>
 
 <body>
@@ -213,6 +213,11 @@
       <h2 class="tour-title" id="supTitle">Хөгжүүлэгчийг дэмжих</h2>
       <p class="sup-sub" id="supSub"></p>
     </div>
+    <div class="sup-tabs" role="tablist">
+      <button class="sup-tab on" id="supTabGive" type="button" role="tab" aria-selected="true" data-sup-tab="give">Дэмжих</button>
+      <button class="sup-tab" id="supTabTop" type="button" role="tab" aria-selected="false" data-sup-tab="top">Дэмжигчид</button>
+    </div>
+    <div class="sup-pane" id="supPaneGive">
     <div class="sup-me" id="supMe"></div>
     <div class="sup-box">
       <p class="sup-unavail" id="supUnavail"></p>
@@ -227,12 +232,15 @@
       <p class="sup-hint" id="supTiersHint"></p>
       <div class="sup-tiers" id="supTiers"></div>
     </div>
+    </div>
+    <div class="sup-pane" id="supPaneTop" hidden>
     <label class="sup-show"><input type="checkbox" id="supShow" checked> <span id="supShowLabel"></span></label>
     <div class="sup-box sup-board-head">
       <h3 class="sup-h" id="supTopTitle">🏆 Хамгийн их дэмжсэн хүмүүс</h3>
       <p class="sup-hint" id="supTopHint"></p>
     </div>
     <div class="sup-top" id="supTop"></div>
+    </div>
   </div>
 </div>
 
@@ -323,7 +331,7 @@
 <!-- Served by the 13 server itself; absent on a static host, and then the relay is used. -->
 <script src="/socket.io/socket.io.min.js"></script>
 <script src="rules.js?v=1"></script>
-<script src="script.js?v=126"></script>
+<script src="script.js?v=127"></script>
 
 </body>
 </html>

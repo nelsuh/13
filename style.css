@@ -1148,6 +1148,24 @@ body.spectating .skin-toggle, body.spectating .chat-toggle, body.spectating .voi
 .sup-peek-line { font-size: 13px; color: var(--text-dim); margin: 0 0 6px; }
 .sup-peek-go { margin-top: 2px; }
 .sup-peek .tour-secondary { margin-top: 4px; }
+/* "You can be one too": a quieter gold outline under the profile button. */
+.sup-peek-join {
+  width: 100%; margin-top: 2px; padding: 11px 12px; border-radius: 13px; cursor: pointer;
+  background: rgba(212,175,55,.1); border: 1px solid rgba(244,227,161,.55); color: var(--gold-hi);
+  font-size: 14px; font-weight: 800;
+}
+.sup-peek-join:active { transform: scale(.98); }
+/* Support sheet: «Дэмжих» | «Дэмжигчид» toggle instead of one long scroll. */
+.sup-tabs {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin: 0 0 12px;
+  background: rgba(0,0,0,.28); border: 1px solid var(--line); border-radius: 14px;
+}
+.sup-tab {
+  border: 0; border-radius: 10px; padding: 9px 6px; cursor: pointer; background: transparent;
+  color: var(--text-dim); font-size: 14px; font-weight: 800; transition: background .18s, color .18s;
+}
+.sup-tab.on { background: linear-gradient(180deg, var(--gold-hi), var(--gold)); color: #2a210a; box-shadow: 0 3px 10px rgba(212,175,55,.3); }
+.sup-pane[hidden] { display: none; }
 .sup-unavail { display: none; font-size: 13px; line-height: 1.5; color: var(--text-dim); text-align: center; margin: 0; }
 #supportOverlay.no-donate .sup-unavail { display: block; }
 #supportOverlay.no-donate .sup-amounts, #supportOverlay.no-donate .sup-custom { display: none; }
