@@ -25,12 +25,17 @@ export function cryptoShuffle(deck) {
 
 /**
  * seats: [{ id, name, avatar, isBot }]  (2–4, seat order)
- * opts:  { loseAt = 30, shuffle = cryptoShuffle }
+ * opts:  { loseAt = 30, rounds = 0, shuffle = cryptoShuffle, here }
+ *   rounds > 0: nobody is knocked out on points; after that many hands the
+ *   lowest total wins. A tie plays one more hand between the tied seats only
+ *   (its winner adds 0, so one extra hand always settles it).
+ *   here(seat): is this player still at the table? Somebody who is gone when the
+ *   last hand ends is passed over, as they would be before any other deal.
  */
-export function createMatch(seats, { loseAt = 30, shuffle = cryptoShuffle, state } = {}) {
+export function createMatch(seats, { loseAt = 30, rounds = 0, shuffle = cryptoShuffle, here = () => true, state } = {}) {
   if (!Array.isArray(seats) || seats.length < 2 || seats.length > 4) throw new Error('2–4 seats');
   const m = state || {
-    loseAt,
+    loseAt, rounds,
     players: seats.map(s => ({ id: s.id ?? null, name: s.name || '', avatar: s.avatar || '', isBot: !!s.isBot, total: 0, out: false })),
     hands: seats.map(() => []),
     table: null,            // { combo, seat }
@@ -89,7 +94,7 @@ export function createMatch(seats, { loseAt = 30, shuffle = cryptoShuffle, state
     }
     const newlyOut = [];
     for (let s = 0; s < n(); s++) {
-      if (!m.players[s].out && m.players[s].total >= m.loseAt) { m.players[s].out = true; newlyOut.push(s); }
+      if (!m.rounds && !m.players[s].out && m.players[s].total >= m.loseAt) { m.players[s].out = true; newlyOut.push(s); }
     }
     m.lastHand = { winner, deltas, newlyOut, dragon: !!dragon };
     m.lastAction[winner] = { kind: 'win' };
@@ -97,7 +102,17 @@ export function createMatch(seats, { loseAt = 30, shuffle = cryptoShuffle, state
   }
 
   function finishOrPause() {
-    const live = activeSeats();
+    let live = activeSeats();
+    if (m.rounds && m.handNo >= m.rounds && live.length > 1) {
+      const present = live.filter(s => here(s));
+      const pool = present.length ? present : live;
+      const best = Math.min(...pool.map(s => m.players[s].total));
+      live.filter(s => !pool.includes(s) || m.players[s].total > best).forEach(s => {
+        m.players[s].out = true;
+        if (m.lastHand) m.lastHand.newlyOut.push(s);
+      });
+      live = activeSeats();
+    }
     if (live.length <= 1) { m.phase = 'over'; m.winner = live.length ? live[0] : (m.lastHand ? m.lastHand.winner : -1); }
     else m.phase = 'hand';
   }
@@ -205,7 +220,7 @@ export function createMatch(seats, { loseAt = 30, shuffle = cryptoShuffle, state
   function view(forId) {
     const me = m.players.findIndex(p => p.id != null && p.id === forId);
     return {
-      phase: m.phase, handNo: m.handNo, moveNo: m.moveNo, loseAt: m.loseAt,
+      phase: m.phase, handNo: m.handNo, moveNo: m.moveNo, loseAt: m.loseAt, rounds: m.rounds || 0,
       turn: m.turn, mySeat: me,
       players: m.players.map((p, s) => ({ id: p.id, name: p.name, avatar: p.avatar, isBot: p.isBot,
         total: p.total, out: p.out, count: m.hands[s].length })),

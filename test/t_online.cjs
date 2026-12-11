@@ -19,6 +19,29 @@ const finished = (w) => w.drivers().every(c => c.snap().overlays.winner);
 const seatedClients = (w) => w.drivers().filter(c => c.snap().gameStarted);
 const openFinished = (w) => { const s = seatedClients(w); return s.length > 0 && s.every(c => c.snap().overlays.winner); };
 
+test("playing with a friend: each sees the other's deck, changed mid-game or while away, and after a relaunch", async () => {
+  const w = await onlineWorld(2);
+  const [a, b] = w.clients;
+  const wear = (c, d) => c.run('deckOwned.add("' + d + '"); setDeck("' + d + '")');
+  const sees = (c, id) => c.read("deckOfSeat(roomPlayerIds.indexOf('" + id + "'))");
+  wear(a, "neon");
+  await startMatch(w);
+  eq(sees(b, a.id), "neon", "picked in the waiting hall");
+  wear(b, "felt");
+  await w.advance(500);
+  eq(sees(a, b.id), "felt", "picked in the middle of the round");
+  eq(a.doc.querySelector('.opp[data-deck="felt"]') !== null, true, "drawn on their seat");
+
+  b.freeze();
+  wear(a, "steppe");
+  await w.advance(8000);
+  b.thaw();
+  ok(await eventually(w, () => sees(b, a.id) === "steppe", 20000), "changed while the friend was away: caught up on return, saw " + sees(b, a.id));
+
+  b.run("delete playerMeta['" + a.id + "']; beginResync('test')");
+  ok(await eventually(w, () => sees(b, a.id) === "steppe", 20000), "a phone that forgot asks again");
+});
+
 // ══ PART A — chat invite: the waiting room ═══════════════════════════════
 
 test("waiting room: seats, ready badges, host-only start button", async () => {

@@ -200,6 +200,59 @@ test('tournament tables advance unattended, survive restart, and reject third-pa
   } finally { await s.close(); }
 });
 
+test('stages before the final play 4 rounds and the fewest points go on; the final goes to 20', async () => {
+  const s = await setup();
+  const startsAt = Date.UTC(2026, 11, 11, 11);
+  const url = '/api/tournament/v3', tableUrl = url + '/table';
+  const entrants = Array.from({ length: 8 }, (_, i) => 'p' + i);
+  const bracketOf = async () => (await s.call('GET', url + '?startsAt=' + startsAt, 'viewer')).data;
+  try {
+    s.setClock(startsAt - MIN);
+    for (const id of entrants) await s.call('POST', url + '/registration', id, { startsAt, kind: 'today', n: id });
+    s.setClock(startsAt);
+    for (const id of entrants) await s.call('POST', url, id, { startsAt });
+    s.setClock(startsAt + 3000);
+    await s.app.runTournament();
+    let bracket = await bracketOf();
+    assert.deepEqual(bracket.stages.map(x => [x.isFinal, x.rounds]), [[false, 4]]);
+    // Everyone present plays the engine's own move on their turn, to the champion.
+    for (let step = 0; step < 6000 && bracket.phase !== 'complete'; step++) {
+      const stage = bracket.stages.at(-1);
+      for (const m of stage.matches) {
+        if (m.done) continue;
+        const cmd = (id, kind, extra) => s.call('POST', tableUrl, id, { startsAt, stage: stage.number, table: m.number, kind, ...extra });
+        let state;
+        for (const id of m.playerIds) state = (await cmd(id, 'join')).data.state || state;
+        for (let moves = 0; moves < 60 && state?.game?.phase === 'playing'; moves++) {
+          const id = state.game.players[state.game.turn].id;
+          const g = (await s.call('GET', tableUrl + '?startsAt=' + startsAt + '&stage=' + stage.number + '&table=' + m.number, id)).data.state.game;
+          assert.equal(g.rounds, stage.isFinal ? 0 : 4);
+          const hand = g.myHand.map(wireCard);
+          const combo = g.table ? botFollow(hand, classify(g.table.cards.map(wireCard)), {}) : botLead(hand, false, {});
+          const r = await cmd(id, combo ? 'play' : 'pass', { handNo: g.handNo, moveNo: g.moveNo, ...(combo ? { cards: combo.cards.map(cardWire) } : {}) });
+          assert.equal(r.status, 200, JSON.stringify(r.data.error));
+          state = r.data.state;
+        }
+        if (state?.result) {
+          const { players, handNo } = state.game, champ = players.find(p => p.id === state.result.winnerId);
+          assert.ok(champ, 'a winner goes on');
+          if (stage.isFinal) assert.ok(players.every(p => p === champ ? p.total < 20 : p.total >= 20), 'the final is the road to 20');
+          else {
+            assert.ok(handNo === 4 || handNo === 5, 'rounds played: ' + handNo);
+            if (handNo === 4) assert.equal(champ.total, Math.min(...players.map(p => p.total)), 'the fewest points goes on');
+          }
+        }
+      }
+      s.setClock(s.clock + 4000);
+      await s.app.runTournament();
+      bracket = await bracketOf();
+    }
+    assert.equal(bracket.phase, 'complete');
+    assert.deepEqual(bracket.stages.map(x => [x.isFinal, x.rounds, x.matches.length]), [[false, 4, 2], [true, 0, 1]]);
+    assert.ok(entrants.includes(bracket.championId));
+  } finally { await s.close(); }
+});
+
 test('a cancelled event hands over to tomorrow registration a minute later', async () => {
   const s = await setup();
   const startsAt = Date.UTC(2026, 11, 8, 11), tomorrow = startsAt + 24 * 60 * MIN;

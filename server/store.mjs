@@ -130,7 +130,7 @@ export function memoryStore() {
       async createTables(rows) { for (const row of rows) if (!tables.has(row._id)) tables.set(row._id, structuredClone(row)); },
       async summaries(startsAt) {
         return [...tables.values()].filter(t => t.startsAt === startsAt)
-          .map(t => ({ _id: t._id, result: structuredClone(t.result),
+          .map(t => ({ _id: t._id, rounds: t.rounds, result: structuredClone(t.result),
             match: t.match ? { handNo: t.match.handNo, players: structuredClone(t.match.players) } : null }));
       },
       async due(now) { return [...tables.values()].filter(t => t.nextAt !== null && t.nextAt <= now).map(t => t._id); },
@@ -341,7 +341,7 @@ export async function mongoStore(uri, dbName = 't13') {
         }
       },
       async summaries(startsAt) {
-        return tables.find({ startsAt }, { projection: { result: 1, 'match.handNo': 1, 'match.players': 1 } }).toArray();
+        return tables.find({ startsAt }, { projection: { rounds: 1, result: 1, 'match.handNo': 1, 'match.players': 1 } }).toArray();
       },
       async due(now) {
         const rows = await tables.find({ nextAt: { $lte: now } }, { projection: { _id: 1 } }).sort({ nextAt: 1 }).limit(250).toArray();

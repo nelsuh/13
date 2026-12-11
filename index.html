@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700;800&family=Noto+Sans:wght@400;500;600;700;800&family=Noto+Serif:wght@700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=86">
+<link rel="stylesheet" href="style.css?v=87">
 </head>
 
 <body>
@@ -196,6 +196,7 @@
     <div class="tour-top">
       <button class="tour-back" id="shopBackBtn" type="button">‹ <span id="shopBackLabel">Буцах</span></button>
     </div>
+    <button class="shop-turn" id="shopTurn" type="button" hidden></button>
     <h2 class="tour-title" id="shopTitle">Дэлгүүр</h2>
     <p class="shop-note" id="shopNote"></p>
     <div class="shop-list" id="shopList"></div>
@@ -320,18 +321,16 @@
 <!-- Floating reaction bubbles (positioned over seats) -->
 <div id="reactionLayer" class="reaction-layer"></div>
 
-<!-- Table-colour skin toggle (green ↔ red velvet) -->
 <!-- At a tournament table: how many people are watching it -->
 <div id="tableViewers" class="table-viewers" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><span id="tableViewersN">0</span></div>
-<button id="skinToggle" class="skin-toggle" aria-label="Ширээний өнгө солих"></button>
-<!-- Table colour + card deck picker, opened by the skin toggle (built by buildSkinPicker) -->
-<div id="skinPicker" class="skin-picker" role="dialog"></div>
+<!-- The shop, from the table (the menu has its own button) -->
+<button id="shopToggle" class="shop-toggle" type="button" aria-label="Дэлгүүр"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1.2 11.2a1 1 0 0 1-1 .8H7.2a1 1 0 0 1-1-.8z"/><path d="M9 10V7a3 3 0 0 1 6 0v3"/></svg></button>
 
 <script src="https://usions.com/usion-sdk.js"></script>
 <!-- Served by the 13 server itself; absent on a static host, and then the relay is used. -->
 <script src="/socket.io/socket.io.min.js"></script>
 <script src="rules.js?v=1"></script>
-<script src="script.js?v=127"></script>
+<script src="script.js?v=128"></script>
 
 </body>
 </html>

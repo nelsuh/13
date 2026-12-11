@@ -646,7 +646,7 @@ test("the 1 s redraw leaves the screen alone: rules stay open, rows are not rebu
   await w.advance(5000);                                    // five redraw ticks
   ok(c.el("tourRules") === rules && rules.open, "the rules are untouched");
   ok(c.el("tourBody").children[1] && c.el("tourBody").children[1].__mark === 1, "same row node: nothing rebuilt without a change");
-  eq(c.el("tourRulesList").children.length, 9, "nine rules");
+  eq(c.el("tourRulesList").children.length, 10, "ten rules");
 });
 
 test("«Орой бүр»: a standing row counts for every event drawn after it, until it is stamped out", async () => {
@@ -1290,6 +1290,60 @@ test("server draw: 60 registrations, four present, and identical seats in the br
   const turn = active.find(c => c.snap().turn === c.snap().mySeat);
   eq(turn.uiPlay(), "play", "the regular game controls send the move to the server table");
   await eventually(w, () => active.every(c => c.read("srvView.game.moveNo") === 1), 5000);
+});
+
+test("server stage: 4 rounds on screen, and everybody — spectators too — sees each player's own deck", async () => {
+  const { memoryStore } = await import("../server/store.mjs");
+  const { createTournament } = await import("../server/tournament.mjs");
+  const store = memoryStore(), w = new World({ strictRooms: true });
+  const tournament = createTournament(store);
+  const startAt = Date.UTC(2026, 11, 11, 11);
+  w.clock.now = startAt - 100000;
+  const people = Array.from({ length: 5 }, (_, i) => ({ id: "p" + (i + 1), n: NAMES[i] }));
+  for (const p of people) await store.setTournamentEnrollment(p.id, startAt, true, { n: p.n }, startAt - 180000);
+  w.clock.setInterval(null, () => tournament.tick(w.clock.now), 1000);
+  function open(id, name) {
+    const c = launch(w, id, name, startAt);
+    const fetch = c.sandbox.fetch;
+    c.sandbox.fetch = async (url, options) => {
+      if (!url.startsWith("/api/tournament")) return fetch(url, options);
+      const target = new URL(url, "https://game.test");
+      const [status, data] = await tournament.request(target.pathname, options.method, id, target.searchParams,
+        options.body ? JSON.parse(options.body) : {}, w.clock.now);
+      return { ok: status === 200, status, json: async () => data };
+    };
+    return c;
+  }
+  const wear = (c, d) => c.run('deckOwned.add("' + d + '"); setDeck("' + d + '")');
+  const cs = people.map(p => open(p.id, p.n)), viewer = open("viewer", "Viewer");
+  await w.advance(1000);
+  wear(cs[0], "neon"); wear(viewer, "steppe");
+  viewer.click("menuTourBtn");
+  ok(await eventually(w, () => cs.every(c => c.snap().dealActive), 130000), "both tables dealt");
+  const stage = () => derived(viewer).stages[0];
+  eq(stage().matches.length, 2);
+  eq(stage().rounds, 4);
+  const at = stage().matches.find(m => m.playerIds.includes("p1"));
+  const mates = cs.filter((c, i) => i && at.playerIds.includes(people[i].id));
+  const deckOf = (c, id) => c.read("deckOfSeat(roomPlayerIds.indexOf('" + id + "'))");
+  await w.advance(6000);
+  for (const c of mates) eq(deckOf(c, "p1"), "neon", "a table mate sees p1's deck");
+  eq(cs[0].el("tableLabel").textContent, "Тойрог 1/4");
+
+  // Changed in the shop in the middle of the round.
+  wear(cs[0], "felt"); wear(mates[0], "steppe");
+  await w.advance(5000);
+  for (const c of mates) eq(deckOf(c, "p1"), "felt", "the new deck reaches the table mid-round");
+  eq(deckOf(cs[0], mates[0].id), "steppe", "and the other way round");
+  eq(mates[0].doc.querySelector('.opp[data-deck="felt"]') !== null, true, "drawn on p1's seat");
+
+  viewer.run("tourStartWatch(1, " + at.number + ")");
+  ok(await eventually(w, () => !!viewer.read("tourWatching && tourWatching.snap"), 10000), "watching");
+  const worn = viewer.read("tourWatching.snap.ps.map((p, i) => [p.id, deckOfSeat(i)])");
+  for (const [id, d] of worn) eq(d, id === "p1" ? "felt" : id === mates[0].id ? "steppe" : "", "spectator: " + id + " in their own deck, not the spectator's");
+  eq(viewer.read("handEl.dataset.deck || ''"), worn[0][1], "the bottom seat's backs too");
+  eq(viewer.el("tableLabel").textContent, "Тойрог 1/4");
+  eq(w.errors(), []);
 });
 
 if (require.main === module) run("TOURNAMENT").then(r => process.exit(r.fails.length ? 1 : 0));

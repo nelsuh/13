@@ -10,6 +10,10 @@ const PRESENCE_MS = 15000;
 const BOT_MS = 1500;
 const EMPTY_MS = 180000;
 const VIEW_TTL_MS = 45000;
+const LOSE_AT = 20;        // the final: the road to 20 points
+// Every stage before the final (2026-12-11): this many hands, lowest total goes
+// on. Saved on the table, so a table drawn before the change keeps its rules.
+const STAGE_ROUNDS = 4;
 
 function hash(text) {
   let value = 2166136261;
@@ -43,11 +47,16 @@ function close(table, at, winnerId, reason) {
   table.nextAt = null;
 }
 
+const openMatch = (table, now) => createMatch(table.players, { state: table.match,
+  here: seat => fresh(table.seen[table.ids.indexOf(table.match.players[seat].id)], now) });
+
 function afterPlay(table, match, now) {
   table.match = match.m;
   if (match.m.phase === 'over') {
     const player = match.m.players[match.m.winner];
-    const winner = player && !table.botPlayed[match.m.winner] &&
+    // The final is won by the last card, so the bot's card wins it for nobody. In
+    // a stage the points of all the hands decide; being here is enough.
+    const winner = player && (match.m.rounds || !table.botPlayed[match.m.winner]) &&
       fresh(table.seen[table.ids.indexOf(player.id)], now) ? player.id : null;
     close(table, now, winner, winner ? 'played' : 'away');
     return;
@@ -81,13 +90,13 @@ function advance(table, now) {
       table.firstSeen[i] !== null && table.firstSeen[i] <= decisionAt);
     if (now < cutoff && present.length < table.players.length) return;
     if (present.length < 2) { close(table, cutoff, present[0]?.id ?? null, present.length ? 'walkover' : 'empty'); return; }
-    const match = createMatch(present, { loseAt: 20 });
+    const match = createMatch(present, { loseAt: LOSE_AT, rounds: table.rounds || 0 });
     table.botPlayed = present.map(() => false);
     match.deal();
     afterPlay(table, match, now);
     return;
   }
-  const match = createMatch(table.players, { state: table.match });
+  const match = openMatch(table, now);
   const { m } = match;
   const seen = player => table.seen[table.ids.indexOf(player.id)];
   const active = match.activeSeats();
@@ -154,13 +163,13 @@ export function createTournamentTables(repo) {
     let ids = [...people.keys()], startAt = openedAt;
     for (let stage = 1; ; stage++) {
       const assigned = assign(ids, frozen.seed, stage);
-      const missing = [];
+      const missing = [], rounds = assigned.length === 1 ? 0 : STAGE_ROUNDS;
       const matches = assigned.map((ids, i) => {
         const number = i + 1;
         const _id = keyFor(startsAt, stage, number);
         const table = saved.get(_id);
         if (!table) missing.push({
-          _id, startsAt, stage, number, startAt, ids, players: ids.map(id => people.get(id)),
+          _id, startsAt, stage, number, startAt, rounds, ids, players: ids.map(id => people.get(id)),
           seen: ids.map(() => null), firstSeen: ids.map(() => null),
           version: 0, match: null, result: null, deadline: 0, turnAt: 0, nextAt: startAt,
         });
@@ -170,7 +179,8 @@ export function createTournamentTables(repo) {
             o: table.match.players.filter(p => p.out).map(p => p.id) } : null };
       });
       if (missing.length) await repo.createTables(missing);
-      result.stages.push({ number: stage, startAt, isFinal: assigned.length === 1, matches });
+      result.stages.push({ number: stage, startAt, isFinal: assigned.length === 1,
+        rounds: missing.length ? rounds : saved.get(keyFor(startsAt, stage, 1)).rounds || 0, matches });
       if (matches.some(m => !m.done)) {
         result.phase = now < startAt ? 'between' : 'playing';
         if (result.phase === 'between') result.nextStageAt = startAt;
@@ -248,7 +258,7 @@ export function createTournamentTables(repo) {
         advance(current, now);
       } else {
         if (!current.match || !['play', 'pass'].includes(command.kind)) return respond(due, 'bad_move');
-        const match = createMatch(current.players, { state: current.match });
+        const match = openMatch(current, now);
         const { m } = match;
         const seat = m.players.findIndex(p => p.id === userId && !p.out);
         if (seat < 0 || m.turn !== seat || m.phase !== 'playing') return respond(due, 'not_your_turn');

@@ -163,9 +163,14 @@ const STR = {
     shop: "Дэлгүүр",
     shopFoot: "Дэлгүүрээс худалдан авалт хийгээд хөгжүүлэгчээ дэмжээрэй ☕🤗",
     shopBack: "Буцах",
+    shopYourTurn: s => "Таны ээлж! " + s + " сек · Ширээ рүү",
+    roundOf: (n, of) => "Тойрог " + n + "/" + of,
+    roundExtra: "Нэмэлт тойрог",
+    roundTie: "Оноо тэнцлээ — тэнцсэн тоглогчид нэмэлт тойрог тоглоно",
+    stageThrough: "шалгарсан",
+    stageOut: "хасагдсан",
     deckInUse: "Сонгосон",
     tableNote: "Ширээ зөвхөн таны дэлгэц дээр харагдана.",
-    tableClassic: "Энгийн (ногоон / улаан)",
     tableBought: n => n + " ширээ таных боллоо!",
     tableRoyal: "Хаан ширээ",
     tableNight: "Шөнийн тал",
@@ -229,7 +234,6 @@ const STR = {
     loseLabel: "ХОЖИГДОХ ОНОО",
     nameLabel: "ТАНЫ НЭР",
     setupFoot: "Урилгаар ороход хүлээх танхим. Урилгагүй тоглоход нээлттэй ширээ — хүн ирэхэд ботын суудлыг авна.",
-    skinToggle: "Ширээ, хөзрийн загвар",
     skinTable: "ШИРЭЭ",
     skinDeck: "ХӨЗӨР",
     skinGreen: "Ногоон",
@@ -328,10 +332,11 @@ const STR = {
       (_, __, serverDraw) => serverDraw
         ? "Эхлэхээс 2 минутын өмнөөс тоглоомоо нээлттэй байлгаарай. Ирцээ баталгаажуулсан бүртгэлтэй тоглогчдыг 2–4 хүнтэй ширээнд хуваарилна."
         : "Эхлэхээс 5 минутын өмнөөс апп-даа орж ирсэн бүртгэлтэй хүмүүсийг л санамсаргүйгээр 2–4 хүнтэй ширээнд аль болох тэнцүү хуваарилна. Ирээгүй хүн ширээнд суухгүй.",
-      "Ширээ бүр 20 оноо хүртэл тоглож, ганц ялагч нь дараагийн шатанд гарна. Нэг нүүдэлд 30 секунд.",
+      "Финал хүртэлх шат бүрт ширээ бүр 4 тойрог тоглоно. Хамгийн бага оноотой нэг тоглогч дараагийн шатанд гарна. Оноо тэнцвэл тэнцсэн тоглогчид нэмэлт тойрог тоглоно.",
+      "Финал 20 оноо хүртэл: 20 оноонд хүрсэн нь хасагдаж, сүүлд үлдсэн нь аварга болно. Нэг нүүдэлд 30 секунд.",
       "Бүх ширээ дуусахаас өмнө дараагийн шат эхлэхгүй; шат хооронд 20 секунд. Ганц ширээ үлдвэл тэр нь финал.",
       "Эхлэх цагаас 30 секундийн дотор ширээндээ ороогүй хүн хасагдана. Бот нөхөхгүй.",
-      "Тоглолтын дундуур холболт тасарвал тухайн тойргийг бот дуусгана. Тойрог дуусахад буцаж ирээгүй бол хасагдана. Бот хожсон ширээнээс хэн ч шалгарахгүй.",
+      "Тоглолтын дундуур холболт тасарвал тухайн тойргийг бот дуусгана. Тойрог дуусахад буцаж ирээгүй бол хасагдана. Финалд бот хожвол аварга тодрохгүй.",
       "Цагтаа ганцаараа ирвэл шууд шалгарна. Хоцорч ирсэн бол шалгарахгүй. Хэн ч ирээгүй, эсвэл 3 минут хэн ч идэвхгүй ширээ ялагчгүй хаагдана.",
       "2-оос цөөн хүн бүртгүүлбэл тэмцээн цуцлагдана.",
       "«Орой бүр» бүртгэл цаашдын бүх тэмцээнд хүчинтэй, цуцлах хүртэл. Долоо хоног апп нээгээгүй, эсвэл 3 тэмцээнд дараалан ирээгүй бол автоматаар цуцлагдана."
@@ -341,6 +346,7 @@ const STR = {
     tourLobbyWaiting: (a, b) => a + "/" + b + " ирсэн",
     tourLobbyGrace: s => "Ирээгүй хүнийг " + s + "-ын дараа хасна",
     tourLobbyAll: "Бүгд ирлээ — эхэлж байна…",
+    tourLobbyFormat: n => n ? n + " тойрог тоглоно, хамгийн бага оноотой нь шалгарна." : "20 оноо хүртэл тоглоно.",
     tourLobbyRule: "Эхлэх цагаас 30 секундийн дотор ирээгүй хүн хасагдана.",
     tourLobbyStarting: "Эхэлж байна…",
     tourHere: "ИРСЭН",
@@ -379,7 +385,8 @@ const STR = {
     tourRemindFail: "Сануулгыг тохируулж чадсангүй.",
     tourLastChamp: "СҮҮЛИЙН АВАРГА",
     tourFameTitle: "АВАРГУУД",
-    tourLive: r => "● ШУУД · " + r + "-р тойрог",
+    tourLive: (r, of) => "● ШУУД · " + (!of ? r + "-р тойрог" : r > of ? "нэмэлт тойрог" : "тойрог " + r + "/" + of),
+    tourPtsOnly: a => a + " оноо",
     tourPts: (a, b) => a + "/" + b,
     tourOut: "хасагдсан",
     tourBannerTitle: "ӨДРИЙН ТЭМЦЭЭНИЙ АВАРГА",
@@ -464,9 +471,14 @@ const STR = {
     shop: "Shop",
     shopFoot: "Love the game? Grab something in the Shop and support the developer ☕🤗",
     shopBack: "Back",
+    shopYourTurn: s => "Your turn! " + s + " s · Back to the table",
+    roundOf: (n, of) => "Round " + n + "/" + of,
+    roundExtra: "Extra round",
+    roundTie: "Points are tied — the tied players play one more round",
+    stageThrough: "through",
+    stageOut: "out",
     deckInUse: "In use",
     tableNote: "Only you see your table.",
-    tableClassic: "Plain (green / red)",
     tableBought: n => n + " table is yours!",
     tableRoyal: "Royal",
     tableNight: "Night steppe",
@@ -530,7 +542,6 @@ const STR = {
     loseLabel: "LOSE AT",
     nameLabel: "YOUR NAME",
     setupFoot: "A chat invite opens a waiting room. Playing without one opens a table anyone can drop into.",
-    skinToggle: "Table and card style",
     skinTable: "TABLE",
     skinDeck: "CARDS",
     skinGreen: "Green",
@@ -627,10 +638,11 @@ const STR = {
       (_, __, serverDraw) => serverDraw
         ? "Open the game in the 2 minutes before the start. Registered players with confirmed attendance are assigned to tables of 2–4."
         : "Registered players who are in the app in the 5 minutes before the start are seated at random at tables of 2–4, as evenly as possible. Nobody who isn't here gets a seat.",
-      "Each table plays to 20 points; its single winner moves on. 30 seconds a turn.",
+      "In every stage before the final, each table plays 4 rounds. The one player with the fewest points moves on. If points are tied, the tied players play an extra round.",
+      "The final goes to 20 points: reach 20 and you are out, and the last one left is the champion. 30 seconds a turn.",
       "The next stage waits for every table; 20 s break between stages. One table left is the final.",
       "Not at your table within 30 seconds of the start = out. No bots fill in.",
-      "Lose your connection mid-match and a bot finishes that round for you; not back when it ends = out. Nobody goes through from a table the bot wins.",
+      "Lose your connection mid-match and a bot finishes that round for you; not back when it ends = out. If the bot wins the final, there is no champion.",
       "Alone at the table on time = you go through. Late = you don't. A table nobody came to, or nobody was active at for 3 minutes, closes without a winner.",
       "Fewer than 2 registrations cancels the tournament.",
       "«Every evening» stays on until you stop it. It stops by itself after a week without opening the app, or after 3 tournaments in a row you did not come to."
@@ -640,6 +652,7 @@ const STR = {
     tourLobbyWaiting: (a, b) => a + "/" + b + " here",
     tourLobbyGrace: s => "No-shows are removed in " + s,
     tourLobbyAll: "Everyone is here — starting…",
+    tourLobbyFormat: n => n ? n + " rounds, fewest points goes through." : "Played to 20 points.",
     tourLobbyRule: "Anyone not here within 30 seconds of the start is out.",
     tourLobbyStarting: "Starting…",
     tourHere: "HERE",
@@ -678,7 +691,8 @@ const STR = {
     tourRemindFail: "Couldn't change the reminder.",
     tourLastChamp: "LATEST CHAMPION",
     tourFameTitle: "CHAMPIONS",
-    tourLive: r => "● LIVE · round " + r,
+    tourLive: (r, of) => "● LIVE · " + (!of ? "round " + r : r > of ? "extra round" : "round " + r + "/" + of),
+    tourPtsOnly: a => a + " pts",
     tourPts: (a, b) => a + "/" + b,
     tourOut: "out",
     tourBannerTitle: "DAILY TOURNAMENT CHAMPION",
@@ -750,6 +764,7 @@ let turnTrusted = false;
 let netPaused = false;      // true while our connection is dropped — freezes the turn clock so a disconnect can't auto-pass us
 let dealActive = false;
 let lastWinner = -1;
+let matchRounds = 0;        // > 0: a tournament stage of this many rounds, fewest points goes on (no elimination)
 let loseAt = 30;            // a player who reaches this many penalty points is eliminated
 let firstDeal = true;       // first deal of the game: lowest card (3♦) leads; later deals: winner leads
 let trickPlays = [];        // plays in the current trick: [{ seat, combo }] (for the table history)
@@ -832,9 +847,9 @@ function applyLang(lang) {
   set("lobbyLoseLabel", "loseLabel");
   set("winnerLabel", "winnerLabel"); set("playAgainBtn", "playAgain");
   set("passBtn", "pass"); set("playBtn", "play");
-  const skinBtn = document.getElementById("skinToggle");
-  if (skinBtn) skinBtn.setAttribute("aria-label", t("skinToggle"));
-  buildSkinPicker();
+  const shopBtn = document.getElementById("shopToggle");
+  if (shopBtn) shopBtn.setAttribute("aria-label", t("shop"));
+  renderShop();
   const donateBtnEl = document.getElementById("donateBtn");
   if (donateBtnEl) donateBtnEl.setAttribute("aria-label", t("donateAria"));
   const donateLabelEl = document.getElementById("donateLabel");
@@ -1168,6 +1183,7 @@ function updateTimers() {
   });
   const live = dealActive && turn === mySeat;
   setTimerEl(document.getElementById("meTimer"), live, live ? turnLeft : turnSeconds());
+  renderShopTurn();
 }
 function stopTurnTimer() {
   if (turnTimer) { clearInterval(turnTimer); turnTimer = null; }
@@ -1383,10 +1399,16 @@ function renderOpponents(profileIds = online ? roomPlayerIds : []) {
   }
   supWantRanks([...oppEl.querySelectorAll("[data-sup-id]")].map(el => el.getAttribute("data-sup-id")).concat(meNameEl.getAttribute("data-sup-id") || ""));
 }
+// "Round 2/4" over the table in a tournament stage; empty everywhere else.
+function roundLabel() {
+  const snap = tourWatching && tourWatching.snap;
+  const of = tourWatching ? (snap && snap.rounds) : matchRounds, n = tourWatching ? (snap && snap.r) : srvHandNo;
+  return !of || !(n > 0) ? "" : n > of ? t("roundExtra") : t("roundOf", n, of);
+}
 function renderTable() {
   tableComboEl.innerHTML = "";
+  tableLabelEl.textContent = roundLabel();
   if (trickPlays.length) {
-    tableLabelEl.textContent = "";
     const shown = trickPlays.slice(-4);   // current trick's recent plays, oldest → newest
     shown.forEach((tp, idx) => {
       const latest = idx === shown.length - 1;
@@ -1406,8 +1428,6 @@ function renderTable() {
       row.appendChild(cards);   // cards only — no name, no colour
       tableComboEl.appendChild(row);
     });
-  } else {
-    tableLabelEl.textContent = "";
   }
   if (!dealActive) { turnLine.textContent = "—"; turnLine.className = "turn-line"; return; }
   if (turn === mySeat) { turnLine.textContent = t("yourTurn"); turnLine.className = "turn-line mine"; }
@@ -1915,7 +1935,7 @@ function showHandOver(winnerSeat, deltas, newlyOut) {
       '<span class="sb-name"' + (p.out ? ' style="opacity:.55"' : "") + '>' + escapeHtml(shortName(p.name)) + "</span>" +
       '<span class="sb-rank" style="width:auto;opacity:.7">' + tag + "</span>" +
       '<span class="sb-delta" style="color:' + (deltas[seat] ? "#ff9aa2" : "#7be8a8") + '">' + (deltas[seat] ? "+" + deltas[seat] : "—") + "</span>" +
-      '<span class="sb-score">' + p.total + '<small> / ' + loseAt + "</small></span>";
+      '<span class="sb-score">' + p.total + (matchRounds ? "" : '<small> / ' + loseAt + "</small>") + "</span>";
     supTagName(row.querySelector(".sb-name"), p.isBot ? "" : (online ? roomPlayerIds[seat] : myId));
     sb.appendChild(row);
   });
@@ -1928,8 +1948,10 @@ function showHandOver(winnerSeat, deltas, newlyOut) {
   // Big ticking countdown to the next round (5 → 4 → 3 …), shown the same way
   // online and offline so everyone sees how long until the next deal.
   let left = HAND_OVER_SECONDS;
+  // A stage still going after its last round means the points are tied.
+  const done = !matchRounds ? "" : srvHandNo >= matchRounds ? t("roundTie") : t("roundOf", srvHandNo, matchRounds);
   const renderCd = (pop) => {
-    cd.innerHTML = t("nextRoundIn", '<span class="cd-num' + (pop ? " pop" : "") + '">' + left + "</span>");
+    cd.innerHTML = (done ? '<div class="cd-round">' + done + "</div>" : "") + t("nextRoundIn", '<span class="cd-num' + (pop ? " pop" : "") + '">' + left + "</span>");
   };
   renderCd(false);
   handCdInterval = setInterval(() => {
@@ -2046,6 +2068,7 @@ function backToSetup() {
 
 // Game over: only one player has avoided the lose-at threshold — they win.
 function showGameOver() {
+  leaveGameShop();
   if (botTimer) { clearTimeout(botTimer); botTimer = null; }
   stopTurnTimer();
   if (handCdInterval) { clearInterval(handCdInterval); handCdInterval = null; }
@@ -2074,7 +2097,7 @@ function showGameOver() {
       '<span class="sb-dot" style="background:' + p.color + '"></span>' +
       '<span class="sup-badge" aria-hidden="true"></span>' +
       '<span class="sb-name">' + escapeHtml(shortName(p.name)) + "</span>" +
-      '<span class="sb-rank" style="width:auto;opacity:.7">' + (seat === champ ? t("survived") : t("lostTag")) + "</span>" +
+      '<span class="sb-rank" style="width:auto;opacity:.7">' + t(seat === champ ? (matchRounds ? "stageThrough" : "survived") : (matchRounds ? "stageOut" : "lostTag")) + "</span>" +
       '<span class="sb-score">' + p.total + "</span>";
     supTagName(row.querySelector(".sb-name"), p.isBot ? "" : (online ? roomPlayerIds[seat] : myId));
     sb.appendChild(row);
@@ -2126,8 +2149,7 @@ document.getElementById("playAgainBtn").addEventListener("click", () => {
 });
 
 // ── Table colour (green ↔ red velvet), table pictures and card decks ──
-// The skin toggle opens a quick picker; the menu's Дэлгүүр is the full shop.
-// Both are sold like daaluu's skins, as Usions commerce products
+// All of it is picked in the Дэлгүүр; green and red are free. The rest is sold like daaluu's skins, as Usions commerce products
 // (commerce-catalog.json):
 //   deck_<id>  → deck:<id>   card decks. Each player's deck rides with their seat
 //     (server: room.decks, relay: player_info.deck, tournament: join heartbeat),
@@ -2135,9 +2157,9 @@ document.getElementById("playAgainBtn").addEventListener("click", () => {
 //     table all show in YOUR deck for everyone. Bots play classic.
 //   table_<id> → table:<id>  table pictures (assets/table). Only you see yours;
 //     with none the free green / red colour shows.
-// buildSkinPicker() can run from applyLang() before this block, so the lists
+// renderShop() can run from applyLang() before this block, so the lists
 // live inside functions (no const TDZ) and the state is in vars.
-var skin = "green", deck = "", look = "", skinOpen = false, shopKnown = false, shopBusy = "", deckOwned = new Set(), lookOwned = new Set();
+var skin = "green", deck = "", look = "", shopKnown = false, shopBusy = "", deckOwned = new Set(), lookOwned = new Set();
 function deckTable() {
   return {
     felt:   { dir: "felt-craft",   price: 500, name: "deckFeltCraft" },
@@ -2170,6 +2192,10 @@ function deckCommerce() {
 }
 // The deck a seat's cards are drawn in.
 function deckOfSeat(seat) {
+  if (tourWatching) {                                        // a spectator: the decks of the people playing, never my own
+    const snap = tourWatching.snap, p = snap && snap.ps[seat];
+    return deckOk(p && snap.decks && snap.decks[p.id]);
+  }
   if (!online) return seat === mySeat ? deck : "";          // local table: me against bots
   const id = roomPlayerIds[seat];
   if (id == null) return "";
@@ -2182,7 +2208,7 @@ function applySkin(s) {
   skin = (s === "red") ? "red" : "green";
   document.body.classList.toggle("skin-red", skin === "red");
   try { localStorage.setItem("mp_skin", skin); } catch (e) {}
-  buildSkinPicker();
+  renderShop();
 }
 // A table picture covers the colour; picking a colour takes the picture off.
 // Until ownership is known (shopKnown), a saved choice is shown as it is;
@@ -2193,7 +2219,7 @@ function setLook(d) {
   look = d;
   if (d) document.body.dataset.table = d; else delete document.body.dataset.table;
   try { localStorage.setItem("mp_table", d); } catch (e) {}
-  buildSkinPicker();
+  renderShop();
 }
 function setDeck(d) {
   d = deckOk(d);
@@ -2202,11 +2228,12 @@ function setDeck(d) {
   deck = d;
   if (d && typeof Image === "function") ["face", "back"].forEach(k => { const im = new Image(); im.src = "assets/skins/" + deckTable()[d].dir + "/" + k + ".webp"; });
   try { localStorage.setItem("mp_deck", d); } catch (e) {}
-  buildSkinPicker();
+  renderShop();
   if (!changed) return;
   // Tell the table: the server keeps it on our profile, the relay hears our player_info.
   try {
-    if (srvMode && srv && srv.connected) srv.emit("deck", { deck: d });
+    if (tourCtx && tourCtx.server) tourCtx.heartbeatAt = 0;   // the next join heartbeat carries it: send that now
+    else if (srvMode && srv && srv.connected) srv.emit("deck", { deck: d });
     else if (online && myId != null && typeof sendPlayerInfo === "function") sendPlayerInfo();
   } catch (_) {}
   try { render(); } catch (_) {}
@@ -2222,7 +2249,7 @@ function dropUnowned() {
   shopKnown = true;
   if (!deckMayWear(deck)) setDeck("");
   if (!lookMayUse(look)) setLook("");
-  buildSkinPicker();
+  renderShop();
 }
 // After Usion.init (and on opening the shop): read what this account owns;
 // drop a saved deck or table it doesn't.
@@ -2243,8 +2270,8 @@ function buyItem(kind, id) {
   const owned = kind === "deck" ? deckOwned : lookOwned;
   const wear = () => { if (kind === "deck") setDeck(id); else setLook(id); };
   const name = t(kind === "deck" ? deckTable()[id].name : lookTable()[id].name);
-  shopBusy = kind + ":" + id; buildSkinPicker();
-  const done = () => { shopBusy = ""; buildSkinPicker(); };
+  shopBusy = kind + ":" + id; renderShop();
+  const done = () => { shopBusy = ""; renderShop(); };
   const pid = kind + "_" + id;
   Promise.resolve(c.getState()).then(st => {
     shopApplyOwned(st);
@@ -2265,49 +2292,40 @@ function buyItem(kind, id) {
     });
   });
 }
-function buildSkinPicker() {
-  const p = document.getElementById("skinPicker");
-  if (!p || !deckOwned || !lookOwned) return;   // applyLang() can call this before the vars above are set
-  renderShop();   // the shop and the menu's note show the same state
-  const colours = [["green", "skinGreen", "linear-gradient(160deg,#1a6b46,#082f1f)"], ["red", "skinRed", "linear-gradient(160deg,#8a2433,#380b13)"]];
-  const decks = deckTable(), looks = lookTable();
-  // Quick picker: the two free colours, then the table pictures you own.
-  let h = "<h4>" + t("skinTable") + '</h4><div class="skin-row skin-row-wrap">';
-  colours.forEach(([id, key, bg]) => {
-    h += '<button type="button" class="skin-opt' + (!look && skin === id ? " on" : "") + '" data-colour="' + id + '">' +
-      '<span class="skin-swatch" style="background:' + bg + '"></span>' + t(key) + "</button>";
-  });
-  Object.keys(looks).filter(id => lookMayUse(id)).forEach(id => {
-    h += '<button type="button" class="skin-opt' + (look === id ? " on" : "") + '" data-look="' + id + '">' +
-      '<span class="skin-swatch" style="background:#222 url(assets/table/' + id + '.webp) center 40% / cover"></span>' + t(looks[id].name) + "</button>";
-  });
-  h += "</div><h4>" + t("skinDeck") + '</h4><p class="skin-note">' + t("deckNote") + '</p><div class="skin-row">';
-  [""].concat(Object.keys(decks)).forEach(id => {
-    const thumb = !id ? '<span class="skin-thumb classic"></span>'
-      : '<span class="skin-thumb" style="background-image:url(assets/skins/' + decks[id].dir + '/back.webp)"></span>';
-    const tag = deck === id ? '<span class="skin-tag on">✓</span>'
-      : deckMayWear(id) ? '<span class="skin-tag">' + t("deckUse") + "</span>"
-      : '<span class="skin-tag price' + (shopBusy === "deck:" + id ? " busy" : "") + '">' + decks[id].price.toLocaleString("en-US") + "₮</span>";
-    h += '<button type="button" class="skin-opt' + (deck === id ? " on" : "") + '" data-deck="' + id + '">' + thumb +
-      "<span>" + t(id ? decks[id].name : "deckClassic") + "</span>" + tag + "</button>";
-  });
-  p.innerHTML = h + "</div>";
-}
-// ── Shop (menu → Дэлгүүр): decks with their back and two sample faces, then tables ──
-var shopOpen = false;
-function openShop() {
+// ── Shop (menu → Дэлгүүр, or the bag button at the table): decks with their back
+// and two sample faces, then tables ──
+// Opened at the table the game goes on behind it: a bar says when it is your
+// turn, and Back goes to the table, not the menu.
+var shopOpen = false, shopInGame = false;
+function openShop(inGame) {
+  shopInGame = inGame === true;
   hideMenu();
+  closeChatPicker();
   shopOpen = true;
   document.getElementById("shopOverlay").classList.add("show");
   document.body.classList.add("shop-open");
-  renderShop();
+  renderShop(); renderShopTurn();
   loadDecks();   // ownership may have changed since launch (bought on another phone)
 }
-function closeShop() {
+function hideShop() {
   shopOpen = false;
   document.getElementById("shopOverlay").classList.remove("show");
   document.body.classList.remove("shop-open");
-  showMenu();
+}
+function closeShop() {
+  const toMenu = !shopInGame && !online;   // a game may have started behind a shop opened from the menu
+  hideShop();
+  if (toMenu) showMenu();
+}
+// The match is over or left: whatever comes next must not open under the shop.
+function leaveGameShop() { if (shopOpen && shopInGame) hideShop(); }
+function renderShopTurn() {
+  if (!shopOpen) return;
+  const bar = document.getElementById("shopTurn");
+  if (!bar) return;
+  const mine = shopInGame && dealActive && turn === mySeat;
+  bar.hidden = !mine;
+  if (mine) bar.textContent = t("shopYourTurn", Math.max(0, turnLeft | 0));
 }
 function shopButton(inUse, mayUse, busy, price, use, buy) {
   const b = document.createElement("button");
@@ -2355,43 +2373,31 @@ function renderShop() {
     list.appendChild(row);
   });
   shopHead(list, t("skinTable"), t("tableNote"));
-  [""].concat(Object.keys(looks)).forEach(id => {
+  // The two free colours first; picking one takes a table picture off.
+  const rows = [["green", "skinGreen"], ["red", "skinRed"]].map(([id, key]) => ({
+    name: t(key), cls: " " + id, on: !look && skin === id, use: () => { setLook(""); applySkin(id); } }));
+  Object.keys(looks).forEach(id => rows.push({ id, name: t(looks[id].name), cls: "", on: look === id, use: () => setLook(id) }));
+  rows.forEach(r => {
     const row = document.createElement("div");
-    row.className = "shop-row" + (look === id ? " on" : "");
+    row.className = "shop-row" + (r.on ? " on" : "");
     const pic = document.createElement("div");
-    pic.className = "shop-table" + (id ? "" : " plain");
-    if (id) pic.style.backgroundImage = "url(assets/table/" + id + ".webp)";
+    pic.className = "shop-table" + r.cls;
+    if (r.id) pic.style.backgroundImage = "url(assets/table/" + r.id + ".webp)";
     const name = document.createElement("div");
     name.className = "shop-name";
-    name.textContent = t(id ? looks[id].name : "tableClassic");
+    name.textContent = r.name;
     row.appendChild(pic); row.appendChild(name);
-    row.appendChild(shopButton(look === id, lookMayUse(id), shopBusy === "table:" + id, id ? looks[id].price : 0,
-      () => setLook(id), () => buyItem("table", id)));
+    row.appendChild(shopButton(r.on, !r.id || lookMayUse(r.id), shopBusy === "table:" + r.id, r.id ? looks[r.id].price : 0,
+      r.use, () => buyItem("table", r.id)));
     list.appendChild(row);
   });
 }
-function openSkinPicker() { skinOpen = true; buildSkinPicker(); document.getElementById("skinPicker").classList.add("show"); }
-function closeSkinPicker() { skinOpen = false; document.getElementById("skinPicker").classList.remove("show"); }
 try { skin = localStorage.getItem("mp_skin") || "green"; } catch (e) {}
 try { deck = deckOk(deckDev() || localStorage.getItem("mp_deck")); } catch (e) {}
 try { look = lookOk(lookDev() || localStorage.getItem("mp_table")); } catch (e) {}
 applySkin(skin);
 setDeck(deck);   // shown at once; loadDecks() drops what this account doesn't own
 setLook(look);
-document.getElementById("skinToggle").addEventListener("click", (e) => { e.stopPropagation(); skinOpen ? closeSkinPicker() : openSkinPicker(); });
-document.getElementById("skinPicker").addEventListener("click", (e) => {
-  e.stopPropagation();
-  const b = e.target.closest(".skin-opt");
-  if (!b) return;
-  if (b.dataset.colour) { setLook(""); applySkin(b.dataset.colour); }
-  else if (b.dataset.look) setLook(b.dataset.look);
-  else if (b.dataset.deck != null) {
-    const id = deckOk(b.dataset.deck);
-    if (deckMayWear(id)) setDeck(id); else buyItem("deck", id);
-  }
-});
-document.addEventListener("click", () => { if (skinOpen) closeSkinPicker(); });
-
 // ── Quick chat (emoji reactions + canned phrases) ────────
 // A tap sends a realtime "reaction" broadcast and pops a bubble over the
 // sender's seat. Purely cosmetic — no game state, never blocks play.
@@ -2543,6 +2549,8 @@ function updateChatButton() {
     !(setup && setup.classList.contains("show")) &&
     !(lobby && lobby.classList.contains("show"));
   btn.classList.toggle("show-btn", show);
+  const shopBtn = document.getElementById("shopToggle");
+  if (shopBtn) shopBtn.classList.toggle("show-btn", show);
   if (!show && chatOpen) closeChatPicker();
 }
 
@@ -2891,7 +2899,7 @@ function srvApply(st) {
 
   numPlayers = g.players.length;
   mySeat = g.mySeat >= 0 ? g.mySeat : 0;
-  loseAt = g.loseAt;
+  loseAt = g.loseAt; matchRounds = g.rounds | 0;
   roomPlayerIds = g.players.map(p => (p.isBot ? null : p.id));
   players = g.players.map((p, i) => ({
     name: p.isBot ? botSeatName(i) : (p.name || t("playerN", i + 1)),
@@ -4306,7 +4314,9 @@ async function menuInvite() {
 (function wireMenu() {
   const on = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener("click", fn); };
   on("menuOnlineBtn", menuPlayOnline);
-  on("menuShopBtn", openShop);
+  on("menuShopBtn", function () { openShop(false); });
+  on("shopToggle", function () { openShop(true); });
+  on("shopTurn", closeShop);
   on("shopBackBtn", closeShop);
   on("menuInviteBtn", menuInvite);
   on("donateBtn", function () { openSupport("give"); });
@@ -5007,6 +5017,8 @@ function updateOnlineStatus() {
 // the sequence numbers, roster, checkpoint and presence of the OLD room would all
 // be judged against the new one's log otherwise.
 function resetRoomState() {
+  leaveGameShop();
+  matchRounds = 0;
   stopVoice(); voiceJoined = false; voiceRoomId = null; syncVoiceButton();
   stopSeatPoll();
   stopHop();
@@ -6015,6 +6027,11 @@ function onNetRealtime(data) {
     if (!gameStarted && data.player_id === roomPlayerIds[0] &&
         LOSE_OPTIONS.indexOf(Number(d.loseAt)) >= 0) loseAt = Number(d.loseAt);
     if (gameStarted) { refreshNames(); render(); } else renderLobby();
+  } else if (data.action_type === "request_state") {
+    // Somebody is back from a freeze: player_info is never stored, so a card deck
+    // changed while they were away has to be said again. They ask every 1.2 s.
+    const now = Date.now();
+    if (gameStarted && now - infoAnsweredAt >= 10000) { infoAnsweredAt = now; try { sendPlayerInfo(); } catch (_) {} }
   } else if (data.action_type === "state_push") {
     // Only the elected current authority may push a recovery snapshot. Without
     // this check any peer can roll the table back with a forged/stale state.
@@ -6033,6 +6050,7 @@ function onNetRealtime(data) {
     }
   }
 }
+let infoAnsweredAt = 0;
 const REACTION_RX_MS = 600;
 const reactionHeardAt = {};
 // Catch-up replay (from requestSync). Each "deal" resets state, so replaying
@@ -7270,7 +7288,7 @@ function tourRender() {
         ? (m.live || (tour.live[s.number] || {})[m.number]) : null;
       const top = tourEl("div", "tour-table-head");
       top.appendChild(tourEl("span", "tour-table-no", t("tourTable", m.number)));
-      if (live) top.appendChild(tourEl("span", "tour-live", t("tourLive", live.r || 1)));
+      if (live) top.appendChild(tourEl("span", "tour-live", t("tourLive", live.r || 1, s.rounds)));
       if (mine) top.appendChild(tourEl("span", "tour-tag", t("tourYours")));
       // Every unfinished table of the stage in play. Not only those with live
       // scores: 2026-11-20 the last table of stage 1 was playing with its live
@@ -7296,7 +7314,7 @@ function tourRender() {
         if (won) row.appendChild(tourEl("span", "tour-win", "✓"));
         else if (live && live.s && Number.isFinite(Number(live.s[id]))) {
           row.appendChild(tourEl("span", "tour-score" + (outs.indexOf(id) >= 0 ? " out" : ""),
-            outs.indexOf(id) >= 0 ? t("tourOut") : t("tourPts", Number(live.s[id]), TOUR_LOSE_AT)));
+            outs.indexOf(id) >= 0 ? t("tourOut") : s.rounds ? t("tourPtsOnly", Number(live.s[id])) : t("tourPts", Number(live.s[id]), TOUR_LOSE_AT)));
         }
         card.appendChild(row);
       });
@@ -7338,7 +7356,7 @@ function tourEnterTable() {
     srvWant = null;
   }
   tourCtx = { startsAt: tt.startsAt, stage: stage.number, table: m.number, roster: m.playerIds.slice(),
-              startAt: stage.startAt, isFinal: stage.isFinal, walkover: false, arrivedAt: tourArrivedAt[tkey], server };
+              startAt: stage.startAt, isFinal: stage.isFinal, rounds: stage.rounds | 0, walkover: false, arrivedAt: tourArrivedAt[tkey], server };
   document.getElementById("tourOverlay").classList.remove("show");
   document.body.classList.remove("tour-open");
   hideMenu();
@@ -7665,7 +7683,7 @@ function renderTourLobby() {
     : present === total ? t("tourLobbyAll") : t("tourLobbyWaiting", present, total);
   if (hint) hint.textContent = now >= tourCtx.startAt && present < total
     ? t("tourLobbyGrace", tourFmtLeft(tourCtx.startAt + TOUR_GRACE_MS - now))
-    : now < tourCtx.startAt ? t("tourLobbyWaiting", present, total) + " · " + t("tourLobbyRule") : "";
+    : now < tourCtx.startAt ? t("tourLobbyWaiting", present, total) + " · " + (tourCtx.server ? t("tourLobbyFormat", tourCtx.rounds) + " " : "") + t("tourLobbyRule") : "";
 }
 // Match over: every client at the table computes the same champion and files
 // it (the first write stands, the rest are no-ops).
@@ -8047,7 +8065,7 @@ function tourAnimatePlay(seat) {
   } catch (_) {}
 }
 
-let tourWatching = null;   // {startsAt, stage, table, timer, beat, snap, gotAt, playKey}
+var tourWatching = null;   // {startsAt, stage, table, timer, beat, snap, gotAt, playKey}
 function tourStartWatch(stage, table) {
   const server = tourUsesServerDraw(tour.startsAt);
   if (!(server ? tourAuthToken() : tourShared()) || !stage || !table || tourCtx || gameStarted) return;
@@ -8076,7 +8094,7 @@ function tourStartWatch(stage, table) {
           toast(t("tourWatchNone")); tourStopWatch(); return;
         }
         const g = state.game;
-        w.snap = g ? { deal: g.phase === "playing", w: state.result?.winnerId, r: g.handNo, turn: g.turn,
+        w.snap = g ? { deal: g.phase === "playing", w: state.result?.winnerId, r: g.handNo, rounds: g.rounds | 0, decks: state.room.decks, turn: g.turn,
           tl: Math.ceil(state.room.deadline / 1000),
           tp: g.trickPlays.map(p => ({ s: p.seat, c: p.cards })),
           ps: g.players.map(p => ({ id: p.id, n: p.name, a: p.avatar, t: p.total, o: p.out, c: p.count })) } :
@@ -8230,6 +8248,7 @@ function tourRenderWatch() {
   // The bottom seat is somebody else's hand: backs only, never faces.
   const bottom = snap.ps[0];
   handEl.innerHTML = '<div class="card spec-back"></div>'.repeat(Math.max(0, Math.min(13, bottom.c | 0)));
+  markDeck(handEl, deckOfSeat(0));
   layoutHand();
   if (champ) { turnLine.textContent = t("tourWatchWinner", shortName(nameOf(champ))); turnLine.className = "turn-line mine"; }
   else if (snap.lobby) { turnLine.textContent = t("tourWatchLobby", snap.ps.filter(p => p.h).length, snap.ps.length); turnLine.className = "turn-line"; }

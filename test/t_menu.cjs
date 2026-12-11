@@ -65,6 +65,30 @@ test("the menu offers the shop instead of bots; the shop opens and closes back t
   ok(shown(c, "menuOverlay"), "back on the menu");
 });
 
+test("the shop opens from the table: the game goes on, your turn is announced, and Back returns to it", async () => {
+  const w = new World();
+  const c = launchSolo(w, "m3g", "Alice");
+  await w.advance(500);
+  ok(!c.el("shopToggle").classList.contains("show-btn"), "no table button on the menu");
+  c.run("menuPlayBots()");
+  await w.advance(1500);
+  ok(c.el("shopToggle").classList.contains("show-btn"), "the bag button is at the table");
+  c.click("shopToggle");
+  ok(shown(c, "shopOverlay"), "shop is up mid-game");
+  ok(await eventually(w, () => c.snap().turn === c.snap().mySeat && c.snap().dealActive, 60000, 250), "the bots play on behind it");
+  c.run("updateTimers()");
+  eq(c.el("shopTurn").hidden, false, "the shop says it is my turn");
+  c.run('deckOwned.add("felt"); setDeck("felt")');
+  eq(c.read("handEl.dataset.deck"), "felt", "a deck picked mid-game is on my cards at once");
+  c.click("shopTurn");
+  ok(!shown(c, "shopOverlay"), "back at the table");
+  ok(!shown(c, "menuOverlay"), "not thrown out to the menu");
+  ok(c.snap().dealActive, "the same game");
+  c.click("shopToggle");
+  c.run("showGameOver()");
+  ok(!shown(c, "shopOverlay"), "the result is not hidden under the shop");
+});
+
 // A fake Usions commerce that owns `owned` (grants like "deck:neon").
 function fakeCommerce(c, owned) {
   c.run("Usion.commerce = { getState: function () { return Promise.resolve({ ready: true, owned: " + JSON.stringify(owned) +
@@ -91,7 +115,13 @@ test("a saved deck and table stay on while ownership loads, then stay only if ow
   own.click("menuShopBtn");
   const heads = own.doc.querySelectorAll("#shopList .shop-h").map(h => h.textContent);
   eq(heads.length, 2, "decks and tables");
-  eq(own.doc.querySelectorAll("#shopList .shop-row").length, 4 + 7, "classic + 3 decks, plain + 6 tables");
+  eq(own.doc.querySelectorAll("#shopList .shop-row").length, 4 + 8, "classic + 3 decks, green, red + 6 tables");
+  const use = row => own.doc.querySelectorAll("#shopList .shop-row")[row].querySelector(".shop-btn").click();
+  use(5);
+  eq([own.read("skin"), own.read("look")], ["red", ""], "the free red table, and the picture comes off");
+  use(4);
+  eq(own.read("skin"), "green", "and green again");
+  eq(own.el("skinToggle"), null, "no separate colour button: the shop is the one place");
 });
 
 test("the bots table (online fallback): a private local table, you + 3 bots, no room joined", async () => {
