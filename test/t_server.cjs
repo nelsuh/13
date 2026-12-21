@@ -189,6 +189,24 @@ test("closing the game hands the seat back at once, without the 15 s grace", asy
   eq(a.errors.map(String), []);
 });
 
+test("a tournament table with blank seat names draws the names and pictures from its seats", async () => {
+  await boot();
+  const w = new World();
+  const a = player(w, "n1", "Alice");
+  await w.advance(300);
+  a.click("menuOnlineBtn");
+  ok(await waitFor(w, () => a.snap().gameStarted));
+  const names = a.read(`(function () {
+    const st = JSON.parse(JSON.stringify(srvView));
+    st.game.players.forEach(p => { p.isBot = false; p.id = p.id || "x" + Math.random(); p.name = ""; p.avatar = ""; });
+    st.seats = st.game.players.map((p, i) => ({ id: p.id, n: "Seat" + i, a: "https://example.com/" + i + ".png" }));
+    srvApply(st);
+    return players.map(p => p.name + "|" + (p.avatar ? "pic" : "none"));
+  })()`);
+  eq(names.join(), "Seat0|pic,Seat1|pic,Seat2|pic,Seat3|pic");
+  eq(a.errors.map(String), []);
+});
+
 test("a server table opens game-wide voice, one channel per table", async () => {
   await boot();
   const w = new World();

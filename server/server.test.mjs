@@ -163,6 +163,7 @@ test('tournament tables advance unattended, survive restart, and reject third-pa
     const watched = (await tableView(2, 1, 'viewer', true)).data.state;
     assert.deepEqual(watched.room.decks, { [winners[0]]: 'neon' }, 'the card deck a player joined with is shown to the table');
     assert.equal(watched.game.phase, 'playing');
+    assert.deepEqual(watched.game.players.map(p => p.name), watched.game.players.map(p => p.id), 'seats carry the names the players registered with');
     assert.equal(watched.room.deadline, 30000);
     assert.deepEqual(watched.game.myHand, []);
     assert.equal(watched.game.reveal, null);

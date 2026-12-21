@@ -90,7 +90,9 @@ function advance(table, now) {
       table.firstSeen[i] !== null && table.firstSeen[i] <= decisionAt);
     if (now < cutoff && present.length < table.players.length) return;
     if (present.length < 2) { close(table, cutoff, present[0]?.id ?? null, present.length ? 'walkover' : 'empty'); return; }
-    const match = createMatch(present, { loseAt: LOSE_AT, rounds: table.rounds || 0 });
+    // Draw entries are { id, n, a }; the match draws seats from { name, avatar }.
+    const seats = present.map(p => ({ id: p.id, name: p.n || p.name || '', avatar: p.a || p.avatar || '' }));
+    const match = createMatch(seats, { loseAt: LOSE_AT, rounds: table.rounds || 0 });
     table.botPlayed = present.map(() => false);
     match.deal();
     afterPlay(table, match, now);

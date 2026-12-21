@@ -3004,9 +3004,13 @@ function srvApply(st) {
   const conn = st.room && Array.isArray(st.room.connected) ? st.room.connected : null;
   weakIds.clear();
   if (conn) g.players.forEach((p, i) => { if (!p.isBot && p.id != null && p.id !== myId && conn[i] === false) weakIds.add(p.id); });
+  // A tournament table also sends its seats ({ id, n, a }): tables dealt before
+  // the server copied names into the match have none there, so fall back to them.
+  const seatOf = {};
+  (Array.isArray(st.seats) ? st.seats : []).forEach(x => { if (x && x.id != null) seatOf[x.id] = x; });
   players = g.players.map((p, i) => ({
-    name: p.isBot ? botSeatName(i) : (p.name || t("playerN", i + 1)),
-    avatar: p.isBot ? null : normalizeAvatar(p.avatar),
+    name: p.isBot ? botSeatName(i) : (p.name || (seatOf[p.id] && seatOf[p.id].n) || t("playerN", i + 1)),
+    avatar: p.isBot ? null : normalizeAvatar(p.avatar || (seatOf[p.id] && seatOf[p.id].a)),
     isBot: !!p.isBot, total: p.total, out: !!p.out, color: PLAYER_COLORS[i],
   }));
   hands = g.players.map((p, i) => {
