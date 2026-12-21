@@ -250,6 +250,10 @@ const STR = {
     chatAria: "Түргэн харилцах",
     customChat: "Өөрийн мессеж",
     customChatPlaceholder: "Мессеж бичих…",
+    chatUnlock: p => "Өөрийн мессеж бичих · " + p + "₮",
+    chatUnlockNote: "Эможи, бэлэн үг үнэгүй. Нэг удаа нээгээд бүрмөсөн бичнэ.",
+    chatBought: "Одоо өөрийн мессежээ бичиж болно!",
+    chatEmpty: "Одоохондоо мессеж алга",
     backToQuickChat: "Түргэн чат руу буцах",
     send: "Илгээх",
     qcHurry: "Хурдлаарай",
@@ -558,6 +562,10 @@ const STR = {
     chatAria: "Quick chat",
     customChat: "Custom message",
     customChatPlaceholder: "Type a message…",
+    chatUnlock: p => "Write your own messages · " + p + "₮",
+    chatUnlockNote: "Emoji and phrases are free. One purchase unlocks typing for good.",
+    chatBought: "You can type your own messages now!",
+    chatEmpty: "No messages yet",
     backToQuickChat: "Back to quick chat",
     send: "Send",
     qcHurry: "Hurry up!",
@@ -2160,6 +2168,13 @@ document.getElementById("playAgainBtn").addEventListener("click", () => {
 // renderShop() can run from applyLang() before this block, so the lists
 // live inside functions (no const TDZ) and the state is in vars.
 var skin = "green", deck = "", look = "", shopKnown = false, shopBusy = "", deckOwned = new Set(), lookOwned = new Set();
+// Typing your own chat message: one 500₮ purchase (chat_custom → chat:custom).
+// Emoji and the ready phrases stay free. ?chat=1 on localhost types without it.
+var CHAT_PRICE = 500, chatOwned = false, chatLog = [];
+// A chat-invite room (friends invited from a chat) types for free; open
+// tables, tournaments and the bots table need the unlock.
+function inviteRoom() { try { return online && !openTable && !tourCtx; } catch (_) { return false; } }
+function canType() { return chatOwned || inviteRoom() || devParam("chat", v => v === "1" ? "1" : "") === "1"; }
 function deckTable() {
   return {
     felt:   { dir: "felt-craft",   price: 500, name: "deckFeltCraft" },
@@ -2240,13 +2255,15 @@ function setDeck(d) {
 }
 function shopApplyOwned(r) {
   ((r && r.owned) || []).forEach(g => {
-    const m = /^(deck|table):([a-z]+)$/.exec(g);
+    const m = /^(deck|table|chat):([a-z]+)$/.exec(g);
+    if (m && m[1] === "chat" && m[2] === "custom") chatOwned = true;
     if (m && m[1] === "deck" && deckTable()[m[2]]) deckOwned.add(m[2]);
     if (m && m[1] === "table" && lookTable()[m[2]]) lookOwned.add(m[2]);
   });
 }
 function dropUnowned() {
   shopKnown = true;
+  buildChatPicker();
   if (!deckMayWear(deck)) setDeck("");
   if (!lookMayUse(look)) setLook("");
   renderShop();
@@ -2259,7 +2276,7 @@ function loadDecks() {
   Promise.resolve(c.getState()).then(st => {
     shopApplyOwned(st);
     const p = st && st.pendingOrder;
-    if (p && p.status === "charged" && /^(deck|table)_/.test(p.productId || "")) return Promise.resolve(c.resume()).then(shopApplyOwned);
+    if (p && p.status === "charged" && /^(deck|table|chat)_/.test(p.productId || "")) return Promise.resolve(c.resume()).then(shopApplyOwned);
   }).then(dropUnowned, dropUnowned);
 }
 // kind: "deck" | "table"
@@ -2424,11 +2441,75 @@ function buildChatPicker() {
   });
   const custom = document.createElement("button");
   custom.type = "button";
-  custom.className = "chat-phrase chat-custom-toggle";
-  custom.textContent = t("customChat");
-  custom.setAttribute("aria-expanded", "false");
-  custom.addEventListener("click", () => setCustomChatOpen(true, true));
-  ph.appendChild(custom);
+  if (canType()) {
+    custom.className = "chat-phrase chat-custom-toggle";
+    custom.textContent = t("customChat");
+    custom.setAttribute("aria-expanded", "false");
+    custom.addEventListener("click", () => setCustomChatOpen(true, true));
+    ph.appendChild(custom);
+  } else {
+    custom.className = "chat-phrase chat-custom-toggle chat-unlock" + (shopBusy === "chat" ? " busy" : "");
+    custom.textContent = t("chatUnlock", CHAT_PRICE);
+    custom.addEventListener("click", buyChat);
+    ph.appendChild(custom);
+    const note = document.createElement("p");
+    note.className = "chat-unlock-note";
+    note.textContent = t("chatUnlockNote");
+    ph.appendChild(note);
+  }
+}
+// One purchase unlocks typing; on success the box opens for the first message.
+function buyChat() {
+  if (shopBusy) return;
+  const c = deckCommerce();
+  if (!c) { toast(t("deckOff")); return; }
+  shopBusy = "chat"; buildChatPicker();
+  const done = () => {
+    shopBusy = ""; buildChatPicker();
+    if (chatOwned) { toast(t("chatBought")); if (chatOpen) setCustomChatOpen(true, true); }
+    else toast(t("deckRetry"));
+  };
+  Promise.resolve(c.getState()).then(st => {
+    shopApplyOwned(st);
+    if (chatOwned) return;
+    const prod = st && st.ready && st.catalog && (st.catalog.products || []).find(p => p.id === "chat_custom");
+    if (!prod) throw new Error("no_product");
+    return Promise.resolve(c.purchase("chat_custom")).then(shopApplyOwned);
+  }).then(done).catch(e => {
+    if (e && (e.code === "CANCELLED" || e.message === "User cancelled")) { shopBusy = ""; buildChatPicker(); return; }
+    // A finished purchase may have lost its answer: read ownership before saying so.
+    Promise.resolve(c.getState()).then(shopApplyOwned).catch(() => {}).then(done);
+  });
+}
+// What was said at this table, oldest first; cleared when a new table starts.
+function clearChatLog() { chatLog = []; renderChatLog(); }
+function logChat(seat, kind, value) {
+  const name = seat === mySeat ? t("you") : ((players[seat] && players[seat].name) || t("playerN", seat + 1));
+  chatLog.push({ me: seat === mySeat, name: name, text: value, at: Date.now() });
+  if (chatLog.length > 60) chatLog.splice(0, chatLog.length - 60);
+  renderChatLog();
+}
+function renderChatLog() {
+  const box = document.getElementById("chatLog");
+  if (!box) return;
+  box.innerHTML = "";
+  if (!chatLog.length) {
+    const e = document.createElement("div"); e.className = "chat-empty"; e.textContent = t("chatEmpty");
+    box.appendChild(e);
+    return;
+  }
+  chatLog.forEach(m => {
+    const row = document.createElement("div");
+    row.className = "chat-line" + (m.me ? " mine" : "");
+    const n = document.createElement("b"); n.textContent = m.name;
+    const tx = document.createElement("span"); tx.textContent = m.text;
+    const tm = document.createElement("time");
+    const d = new Date(m.at);
+    tm.textContent = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+    row.appendChild(n); row.appendChild(tx); row.appendChild(tm);
+    box.appendChild(row);
+  });
+  box.scrollTop = box.scrollHeight;
 }
 
 let chatOpen = false;
@@ -2436,7 +2517,9 @@ function openChatPicker() {
   const p = document.getElementById("chatPicker");
   if (!p) return;
   chatOpen = true;
+  buildChatPicker();
   p.classList.add("show"); p.setAttribute("aria-hidden", "false");
+  renderChatLog();
 }
 function closeChatPicker() {
   const p = document.getElementById("chatPicker");
@@ -2513,6 +2596,7 @@ function sendReaction(kind, value) {
 function showReaction(seat, kind, value) {
   value = normalizeReaction(kind, value);
   if (!value) return;
+  logChat(seat, kind, value);
   const layer = document.getElementById("reactionLayer");
   if (!layer) return;
   let anchor;
@@ -2559,6 +2643,7 @@ document.getElementById("customChatBack").addEventListener("click", () => setCus
 document.getElementById("customChatForm").addEventListener("submit", e => {
   e.preventDefault();
   const input = document.getElementById("customChatInput");
+  if (!canType()) { setCustomChatOpen(false, false); buildChatPicker(); return; }
   if (input && sendReaction("text", input.value)) input.value = "";
 });
 if (window.visualViewport) {
@@ -2594,6 +2679,7 @@ document.querySelectorAll("#loseRow .count-btn").forEach(btn => {
 });
 document.getElementById("startBtn").addEventListener("click", () => {
   const myName = (document.getElementById("nameInput").value || t("you")).slice(0, 10);
+  clearChatLog();
   players = [];
   for (let i = 0; i < numPlayers; i++) {
     players.push({ name: i === 0 ? myName : t("botNames")[i], avatar: i === 0 ? myAvatar : null,
@@ -5028,6 +5114,7 @@ function resetRoomState() {
   clearForfeitGrace();
   gameStarted = false; dealActive = false;
   players = []; hands = []; moveLog = []; optimisticMoves = []; optimisticStale = false;
+  clearChatLog();
   table = null; trickPlays = []; lastAction = {};
   roomPlayerIds = [];
   presentIds.clear(); presentIds.add(myId); releasedIds.clear();
@@ -5257,6 +5344,7 @@ function startBotsGame() {
   const nm = (myName || t("you")).slice(0, 10);
   numPlayers = 4;                       // "play with bots" is always you + 3 bots
   loseAt = 20;                          // GameTok: 4-player road to 20 points
+  clearChatLog();
   players = [];
   for (let i = 0; i < numPlayers; i++) {
     players.push({ name: i === 0 ? nm : t("botNames")[i], avatar: i === 0 ? myAvatar : null,

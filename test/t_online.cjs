@@ -283,6 +283,16 @@ test("custom quick chat synchronizes typed text without changing the round", asy
   const sender = w.clients[1];
   const before = sender.snap();
   sender.click("chatToggle");
+  // At an open table typing is a 500₮ unlock: the button sells it and the composer stays shut.
+  sender.run("openTable = true; buildChatPicker();");
+  const lock = sender.doc.querySelectorAll(".chat-custom-toggle")[0];
+  eq(/chat-unlock/.test(lock.className), true, "open table, unowned: the custom button is the 500₮ unlock");
+  eq(/500/.test(lock.textContent), true, "the unlock shows its price");
+  sender.el("customChatForm").dispatch("submit");
+  eq(sender.el("customChatForm").hidden !== false, true, "unowned: the composer stays shut");
+  // Friends invited from a chat type for free.
+  sender.run("openTable = false; buildChatPicker();");
+  eq(/chat-unlock/.test(sender.doc.querySelectorAll(".chat-custom-toggle")[0].className), false, "invite room: typing is free");
   sender.doc.querySelectorAll(".chat-custom-toggle")[0].dispatch("click");
   eq(sender.el("customChatForm").hidden, false, "the custom composer opens");
   sender.el("customChatInput").value = "  Сайн   тоглолт!  ";
@@ -292,6 +302,7 @@ test("custom quick chat synchronizes typed text without changing the round", asy
   eq(sender.doc.querySelectorAll(".reaction-bubble")[0].textContent, "Сайн тоглолт!", "the sender sees normalized text");
   for (const peer of [w.clients[0], w.clients[2]]) {
     eq(peer.doc.querySelectorAll(".reaction-bubble")[0].textContent, "Сайн тоглолт!", peer.id + " should receive custom text");
+    eq(peer.el("chatLog").textContent.includes("Сайн тоглолт!"), true, peer.id + " keeps it in the chat history");
   }
   eq(sender.snap().turn, before.turn, "custom chat does not touch the turn");
   eq(sender.snap().counts, before.counts, "custom chat does not touch the hands");

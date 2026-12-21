@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700;800&family=Noto+Sans:wght@400;500;600;700;800&family=Noto+Serif:wght@700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=87">
+<link rel="stylesheet" href="style.css?v=88">
 </head>
 
 <body>
@@ -309,6 +309,7 @@
   <span id="voiceCount" class="voice-count" hidden></span>
 </button>
 <div id="chatPicker" class="chat-picker" aria-hidden="true">
+  <div class="chat-log" id="chatLog"></div>
   <div class="chat-emojis" id="chatEmojis"></div>
   <div class="chat-phrases" id="chatPhrases"></div>
   <form id="customChatForm" class="custom-chat-form" hidden>
@@ -330,7 +331,7 @@
 <!-- Served by the 13 server itself; absent on a static host, and then the relay is used. -->
 <script src="/socket.io/socket.io.min.js"></script>
 <script src="rules.js?v=1"></script>
-<script src="script.js?v=128"></script>
+<script src="script.js?v=129"></script>
 
 </body>
 </html>
