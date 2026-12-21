@@ -15,6 +15,7 @@ export const TURN_MS = 90000;          // a connected player's turn in an invite
 export const OPEN_TURN_MS = 30000;     // a connected player's turn at an open table
 export const AFK_TURN_MS = 20000;      // …after missing two turns in a row
 export const GONE_MS = 15000;          // disconnected this long = gone (seat settled)
+export const DROP_MOVE_MS = 3000;      // a disconnected player's turn: the engine plays it this soon
 export const BOT_MS = 900;             // a bot "thinks"
 export const HAND_PAUSE_MS = 7500;     // last trick on the table + the results screen
 export const OPEN_RESTART_MS = 8000;   // champion screen, then the open table goes again
@@ -24,7 +25,7 @@ const LOSE_AT_CHOICES = [20, 30, 50];
 
 export function createRooms({ send, clock = { now: () => Date.now(), setTimeout, clearTimeout }, log = console, onMatchOver = () => {}, timing = {} } = {}) {
   // Tests shorten these; production uses the exported values.
-  const T = Object.assign({ TURN_MS, OPEN_TURN_MS, AFK_TURN_MS, GONE_MS, BOT_MS, HAND_PAUSE_MS, OPEN_RESTART_MS }, timing);
+  const T = Object.assign({ TURN_MS, OPEN_TURN_MS, AFK_TURN_MS, GONE_MS, DROP_MOVE_MS, BOT_MS, HAND_PAUSE_MS, OPEN_RESTART_MS }, timing);
   const rooms = new Map();             // key → room
   const users = new Map();             // userId → { profile, connected, roomKey, goneTimer }
   let openSeq = 0;
@@ -80,16 +81,33 @@ export function createRooms({ send, clock = { now: () => Date.now(), setTimeout,
     const p = m.players[m.turn];
     if (p.isBot) { later(room, T.BOT_MS, () => { g.act(m.turn, g.botDecision(m.turn)); afterMove(room); }); return; }
     const u = user(p.id);
+    const seat = m.turn, moveNo = m.moveNo, handNo = m.handNo;
+    // Disconnected (inside the GONE_MS grace): the table does not stand still for
+    // them. The engine plays their seat the way a bot would, soon, and it does not
+    // count as a missed turn — back in time, the seat and a full clock are theirs.
+    if (!u.connected) {
+      later(room, T.DROP_MOVE_MS, () => {
+        if (m.turn !== seat || m.moveNo !== moveNo || m.handNo !== handNo || m.phase !== 'playing') return;
+        g.act(seat, g.botDecision(seat));
+        afterMove(room);
+      });
+      return;
+    }
     const turnMs = room.mode === 'open' ? T.OPEN_TURN_MS : T.TURN_MS;
     const ms = (room.missed.get(p.id) || 0) >= 2 ? T.AFK_TURN_MS : turnMs;
-    const seat = m.turn, moveNo = m.moveNo, handNo = m.handNo;
     later(room, ms, () => {
       if (m.turn !== seat || m.moveNo !== moveNo || m.handNo !== handNo || m.phase !== 'playing') return;
       room.missed.set(p.id, (room.missed.get(p.id) || 0) + 1);
       g.act(seat, g.forcedDecision(seat));
       afterMove(room);
     });
-    void u;
+  }
+  // Re-arm the turn clock when the player whose turn it is drops or comes back.
+  function rearmIfTurn(room, id) {
+    const g = room.match;
+    if (!g || g.m.phase !== 'playing') return;
+    const p = g.m.players[g.m.turn];
+    if (p && !p.isBot && p.id === id) schedule(room);
   }
   function afterMove(room) { schedule(room); broadcast(room); }
 
@@ -213,12 +231,14 @@ export function createRooms({ send, clock = { now: () => Date.now(), setTimeout,
   function connect(id, profile) {
     const u = user(id);
     if (profile) u.profile = { id, name: String(profile.name || '').slice(0, 40), avatar: String(profile.avatar || '').slice(0, 500), deck: String(profile.deck || '') };
+    const wasAway = !u.connected;
     u.connected = true;
     if (u.goneTimer) { clock.clearTimeout(u.goneTimer); u.goneTimer = null; }
     const room = roomOf(id);
     if (room) {
       // Keep their seat's name/avatar fresh and let everyone see they're back.
       if (room.match) room.match.m.players.forEach(p => { if (p.id === id) { p.name = u.profile.name || p.name; p.avatar = u.profile.avatar || p.avatar; } });
+      if (wasAway) rearmIfTurn(room, id);
       broadcast(room);
     }
     return room;
@@ -238,7 +258,7 @@ export function createRooms({ send, clock = { now: () => Date.now(), setTimeout,
     if (!u) return;
     u.connected = false;
     const room = roomOf(id);
-    if (room) broadcast(room);
+    if (room) { rearmIfTurn(room, id); broadcast(room); }
     if (u.goneTimer) clock.clearTimeout(u.goneTimer);
     u.goneTimer = clock.setTimeout(() => { u.goneTimer = null; if (!u.connected) leave(id); }, T.GONE_MS);
   }

@@ -362,7 +362,7 @@ const STR = {
     tourChampionMsg: "Та тэмцээнд түрүүллээ! 🏆",
     tourEliminatedMsg: "Та тэмцээнээс хасагдлаа.",
     tourBotWonMsg: "Ширээг бот хожсон тул хэн ч дараагийн шатанд гарсангүй.",
-    netWeak: "Холболт сул",
+    netWeak: "Холболт тасарсан",
     awayBot: "Бот тоглож байна",
     tourRegFail: "Бүртгэж чадсангүй. Дахин оролдоно уу.",
     tourNoCloud: "Тэмцээн зөвхөн Usion апп дотор ажиллана.",
@@ -672,7 +672,7 @@ const STR = {
     tourChampionMsg: "You won the tournament! 🏆",
     tourEliminatedMsg: "You're out of the tournament.",
     tourBotWonMsg: "The bot won this table, so nobody goes through.",
-    netWeak: "Weak connection",
+    netWeak: "Disconnected",
     awayBot: "Bot playing",
     tourRegFail: "Couldn't register. Please try again.",
     tourNoCloud: "Tournaments only work inside the Usion app.",
@@ -2903,8 +2903,20 @@ function srvConnect() {
     if (srvMode && srvWant) srv.emit(srvWant.ev, srvWant.data || {});
   });
   srv.on("disconnect", function () { if (srvMode) { netPaused = true; stopTurnTimer(); } });
+  // Closing the game (the WebView unloads) is a real exit: say so, and the server
+  // settles the seat at once instead of waiting out a silent socket and its grace.
+  // Backgrounding fires no pagehide, so a phone that is only locked keeps its seat.
+  if (!srvConnect.leaveHooked) {
+    srvConnect.leaveHooked = true;
+    window.addEventListener("pagehide", srvLeaveOnExit);
+  }
   srv.on("connect_error", function () { if (srvMode && !srvView) srvArmFallback(4000); });
   return srv;
+}
+function srvLeaveOnExit(e) {
+  if (e && e.persisted) return;                        // bfcache: the page may come back
+  if (!srvMode || tourCtx || !srv || !srv.connected) return;
+  try { srv.emit("leave"); } catch (_) {}
 }
 function srvArmFallback(ms) {
   if (srvFallbackTimer) clearTimeout(srvFallbackTimer);
@@ -2987,6 +2999,11 @@ function srvApply(st) {
   mySeat = g.mySeat >= 0 ? g.mySeat : 0;
   loseAt = g.loseAt; matchRounds = g.rounds | 0;
   roomPlayerIds = g.players.map(p => (p.isBot ? null : p.id));
+  // The server says which seats have lost their connection: mark them at once,
+  // so the table shows who it is playing for instead of looking frozen.
+  const conn = st.room && Array.isArray(st.room.connected) ? st.room.connected : null;
+  weakIds.clear();
+  if (conn) g.players.forEach((p, i) => { if (!p.isBot && p.id != null && p.id !== myId && conn[i] === false) weakIds.add(p.id); });
   players = g.players.map((p, i) => ({
     name: p.isBot ? botSeatName(i) : (p.name || t("playerN", i + 1)),
     avatar: p.isBot ? null : normalizeAvatar(p.avatar),

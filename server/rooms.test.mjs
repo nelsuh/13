@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRooms, OPEN_TURN_MS, AFK_TURN_MS, GONE_MS, HAND_PAUSE_MS, OPEN_RESTART_MS } from './rooms.mjs';
+import { createRooms, TURN_MS, OPEN_TURN_MS, AFK_TURN_MS, GONE_MS, DROP_MOVE_MS, HAND_PAUSE_MS, OPEN_RESTART_MS } from './rooms.mjs';
 
 function fakeClock() {
   let now = 0, seq = 0;
@@ -204,6 +204,67 @@ test('invite: a player who disconnects for good is folded after 15 s and the mat
   assert.equal(g.m.players[2].out, true);
   assert.equal(g.m.phase, 'playing');
   assert.notEqual(g.m.turn, 2);
+});
+
+// Drive an invite match until it is `id`'s turn (everybody else plays the engine's move).
+function untilTurnOf(w, id) {
+  const g = w.rooms.roomOf(id).match;
+  for (let i = 0; i < 200 && g.m.phase === 'playing'; i++) {
+    const p = g.m.players[g.m.turn];
+    if (p.id === id) return true;
+    playFor(w, p.id);
+  }
+  return false;
+}
+
+test("invite: a disconnected player's turn is played within seconds, not after the 90 s clock", () => {
+  const w = world();
+  for (const id of ['a', 'b', 'c']) { w.join(id); w.rooms.joinInvite(id, 'room_d1'); w.rooms.setReady(id, true); }
+  w.rooms.startInvite('a');
+  const g = w.rooms.roomOf('a').match;
+  assert.ok(untilTurnOf(w, 'c'));
+  const moveNo = g.m.moveNo;
+  w.rooms.disconnect('c');
+  assert.ok(w.last('a').room.deadline <= DROP_MOVE_MS, 'the clock on screen drops to the short one');
+  w.clock.advance(DROP_MOVE_MS + 10);
+  assert.ok(g.m.moveNo > moveNo, 'the engine played their turn');
+  assert.equal(g.m.players[2].out, false, 'still seated: the grace is not over');
+  assert.equal(w.rooms.rooms.get(w.rooms.roomOf('a').key).missed.get('c') || 0, 0, 'not counted as a missed turn');
+});
+
+test('a player who comes back on their own turn gets the full clock again', () => {
+  const w = world();
+  for (const id of ['a', 'b']) { w.join(id); w.rooms.joinInvite(id, 'room_d2'); w.rooms.setReady(id, true); }
+  w.rooms.startInvite('a');
+  assert.ok(untilTurnOf(w, 'b'));
+  w.rooms.disconnect('b');
+  w.clock.advance(1000);
+  w.join('b');
+  assert.equal(w.last('a').room.deadline, TURN_MS, 'a fresh 90 s turn');
+  const g = w.rooms.roomOf('a').match, moveNo = g.m.moveNo;
+  w.clock.advance(DROP_MOVE_MS * 3);
+  assert.equal(g.m.moveNo, moveNo, 'nobody played for them');
+});
+
+test("open: a dropped player's turn does not hold the table for 30 s", () => {
+  const w = world();
+  w.join('u1'); w.rooms.joinOpen('u1');
+  w.join('u2'); w.rooms.joinOpen('u2');
+  const g = w.rooms.roomOf('u1').match;
+  const seat = g.m.players.findIndex(p => p.id === 'u2');
+  w.rooms.disconnect('u2');
+  // Everybody else (u1 and bots) moves; every time it reaches u2 it must be quick.
+  let reached = 0;
+  for (let i = 0; i < 60 && g.m.phase === 'playing' && w.clock.now() < GONE_MS - DROP_MOVE_MS; i++) {
+    if (g.m.turn === seat) {
+      reached++;
+      const moveNo = g.m.moveNo;
+      w.clock.advance(DROP_MOVE_MS + 10);
+      assert.ok(g.m.moveNo > moveNo || g.m.phase !== 'playing');
+    } else if (g.m.players[g.m.turn].id === 'u1') playFor(w, 'u1');
+    else w.clock.advance(1000);
+  }
+  assert.ok(reached >= 1, 'the turn came round to the dropped seat');
 });
 
 test('moves: out of turn and stale taps are refused', () => {

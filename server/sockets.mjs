@@ -23,7 +23,7 @@ const DECK = /^[a-z]{1,12}$/;
 const deckOf = (d) => (DECK.test(String(d || '')) ? String(d) : '');
 
 export function attachSockets(httpServer, { identity, log = console, clock, onMatchOver, timing } = {}) {
-  const io = new Server(httpServer, { serveClient: true, pingInterval: 10000, pingTimeout: 8000, maxHttpBufferSize: 16 * 1024 });
+  const io = new Server(httpServer, { serveClient: true, pingInterval: 5000, pingTimeout: 5000, maxHttpBufferSize: 16 * 1024 });
   const sockets = new Map();     // userId → Set<socket>
   const send = (id, ev, data) => { const set = sockets.get(id); if (set) for (const s of set) s.emit(ev, data); };
   const rooms = createRooms({ send, clock, log, onMatchOver, timing });

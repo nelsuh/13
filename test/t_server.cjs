@@ -156,6 +156,39 @@ test("a whole match: results between hands, the champion screen, then the table 
   eq(a.errors.map(String), []);
 });
 
+test("a phone that loses its connection is marked on the others' table at once", async () => {
+  await boot();
+  const w = new World();
+  const a = player(w, "d1", "Alice"), b = player(w, "d2", "Bob");
+  await w.advance(300);
+  a.click("menuOnlineBtn");
+  ok(await waitFor(w, () => a.snap().gameStarted));
+  b.click("menuOnlineBtn");
+  ok(await waitFor(w, () => b.snap().gameStarted && a.snap().order.includes("d2")));
+  eq(a.read("weakIds.has('d2')"), false, "connected: no mark");
+  b.read("srv").io.engine.close();          // the socket dies without a goodbye
+  ok(await waitFor(w, () => a.read("weakIds.has('d2')")), "Alice sees Bob is disconnected");
+  ok(await waitFor(w, () => a.read("!!document.querySelector('.opp.weak .opp-net')")), "and his seat says so");
+  eq(a.errors.map(String), []);
+});
+
+test("closing the game hands the seat back at once, without the 15 s grace", async () => {
+  await boot();
+  const w = new World();
+  const a = player(w, "e1", "Alice"), b = player(w, "e2", "Bob");
+  await w.advance(300);
+  a.click("menuOnlineBtn");
+  ok(await waitFor(w, () => a.snap().gameStarted));
+  b.click("menuOnlineBtn");
+  ok(await waitFor(w, () => b.snap().gameStarted && a.snap().order.includes("e2")));
+  const t0 = Date.now();
+  b.read("srvLeaveOnExit({ persisted: false })");
+  ok(await waitFor(w, () => !a.snap().order.includes("e2"), 3000), "Bob's seat went to a bot");
+  ok(Date.now() - t0 < 3000, "within a moment, not 15 s");
+  eq(a.read("weakIds.size"), 0, "and no disconnected mark is left behind");
+  eq(a.errors.map(String), []);
+});
+
 test("a server table opens game-wide voice, one channel per table", async () => {
   await boot();
   const w = new World();
