@@ -228,6 +228,10 @@ test("a server table opens game-wide voice, one channel per table", async () => 
   b.click("menuOnlineBtn");
   ok(await waitFor(w, () => b.snap().gameStarted && a.snap().order.includes("v2")));
   eq(a.el("voiceToggle").hidden, false, "the mic shows at a server table");
+  a.click("voiceToggle"); await w.advance(1);
+  eq(a.read("voiceCalls.length"), 0, "not bought: a server table's mic is locked");
+  eq(a.read("chatOpen"), true, "its tap opens the chat window with the voice unlock");
+  [a, b].forEach(c => c.run("closeChatPicker(); shopApplyOwned({ owned: ['chat:voice'] })"));
   a.click("voiceToggle"); b.click("voiceToggle"); await w.advance(1);
   eq(a.read("voiceCalls[0][1].scope"), "game", "no Usion room behind it → game scope");
   eq(a.read("voiceCalls[0][1].channel"), b.read("voiceCalls[0][1].channel"), "the two phones share a channel");

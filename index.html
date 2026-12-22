@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700;800&family=Noto+Sans:wght@400;500;600;700;800&family=Noto+Serif:wght@700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=88">
+<link rel="stylesheet" href="style.css?v=89">
 </head>
 
 <body>
@@ -307,6 +307,7 @@
 <button id="voiceToggle" class="voice-toggle" type="button" aria-label="Микрофон асаах" aria-pressed="false" hidden>
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path class="voice-slash" d="M4 4l16 16"/></svg>
   <span id="voiceCount" class="voice-count" hidden></span>
+  <svg class="voice-lock" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 11V8a4.5 4.5 0 0 1 9 0v3" fill="none" stroke="currentColor" stroke-width="2.6"/><rect x="5" y="11" width="14" height="10" rx="2.5" fill="currentColor"/></svg>
 </button>
 <div id="chatPicker" class="chat-picker" aria-hidden="true">
   <div class="chat-log" id="chatLog"></div>
@@ -331,7 +332,7 @@
 <!-- Served by the 13 server itself; absent on a static host, and then the relay is used. -->
 <script src="/socket.io/socket.io.min.js"></script>
 <script src="rules.js?v=1"></script>
-<script src="script.js?v=131"></script>
+<script src="script.js?v=132"></script>
 
 </body>
 </html>

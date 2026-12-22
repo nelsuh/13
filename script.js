@@ -253,6 +253,9 @@ const STR = {
     chatUnlock: p => "Өөрийн мессеж бичих · " + p + "₮",
     chatUnlockNote: "Эможи, бэлэн үг үнэгүй. Нэг удаа нээгээд бүрмөсөн бичнэ.",
     chatBought: "Одоо өөрийн мессежээ бичиж болно!",
+    voiceUnlock: p => "Дуут чат нээх · " + p + "₮",
+    voiceUnlockNote: "Нэг удаа нээгээд ширээндээ бүрмөсөн ярина. Мессеж бичих эрх тусдаа.",
+    voiceBought: "Дуут чат нээгдлээ! Микрофоноо дарж ярина",
     chatEmpty: "Одоохондоо мессеж алга",
     backToQuickChat: "Түргэн чат руу буцах",
     send: "Илгээх",
@@ -565,6 +568,9 @@ const STR = {
     chatUnlock: p => "Write your own messages · " + p + "₮",
     chatUnlockNote: "Emoji and phrases are free. One purchase unlocks typing for good.",
     chatBought: "You can type your own messages now!",
+    voiceUnlock: p => "Unlock voice chat · " + p + "₮",
+    voiceUnlockNote: "One purchase unlocks talking at the table for good. Typing is sold separately.",
+    voiceBought: "Voice is yours! Tap the mic to talk",
     chatEmpty: "No messages yet",
     backToQuickChat: "Back to quick chat",
     send: "Send",
@@ -2168,13 +2174,18 @@ document.getElementById("playAgainBtn").addEventListener("click", () => {
 // renderShop() can run from applyLang() before this block, so the lists
 // live inside functions (no const TDZ) and the state is in vars.
 var skin = "green", deck = "", look = "", shopKnown = false, shopBusy = "", deckOwned = new Set(), lookOwned = new Set();
-// Typing your own chat message: one 500₮ purchase (chat_custom → chat:custom).
-// Emoji and the ready phrases stay free. ?chat=1 on localhost types without it.
-var CHAT_PRICE = 500, chatOwned = false, chatLog = [];
-// A chat-invite room (friends invited from a chat) types for free; open
-// tables, tournaments and the bots table need the unlock.
+// Two one-off purchases, 500₮ each: typing your own chat message
+// (chat_custom → chat:custom) and talking, the table's mic (chat_voice →
+// chat:voice). Emoji and the ready phrases stay free.
+// ?chat=1 on localhost does both without them.
+var CHAT_PRICE = 500, VOICE_PRICE = 500, chatOwned = false, voiceOwned = false, chatLog = [];
+var chatForVoice = false;   // the chat window was opened by the locked mic: it sells voice
+// A chat-invite room (friends invited from a chat) types and talks for free; open
+// tables, tournaments and the bots table need the unlocks.
 function inviteRoom() { try { return online && !openTable && !tourCtx; } catch (_) { return false; } }
-function canType() { return chatOwned || inviteRoom() || devParam("chat", v => v === "1" ? "1" : "") === "1"; }
+function chatDev() { return devParam("chat", v => v === "1" ? "1" : "") === "1"; }
+function canType() { return chatOwned || inviteRoom() || chatDev(); }
+function canTalk() { return voiceOwned || inviteRoom() || chatDev(); }
 function deckTable() {
   return {
     felt:   { dir: "felt-craft",   price: 500, name: "deckFeltCraft" },
@@ -2257,9 +2268,11 @@ function shopApplyOwned(r) {
   ((r && r.owned) || []).forEach(g => {
     const m = /^(deck|table|chat):([a-z]+)$/.exec(g);
     if (m && m[1] === "chat" && m[2] === "custom") chatOwned = true;
+    if (m && m[1] === "chat" && m[2] === "voice") voiceOwned = true;
     if (m && m[1] === "deck" && deckTable()[m[2]]) deckOwned.add(m[2]);
     if (m && m[1] === "table" && lookTable()[m[2]]) lookOwned.add(m[2]);
   });
+  syncVoiceButton();   // the mic's lock
 }
 function dropUnowned() {
   shopKnown = true;
@@ -2279,6 +2292,15 @@ function loadDecks() {
     if (p && p.status === "charged" && /^(deck|table|chat)_/.test(p.productId || "")) return Promise.resolve(c.resume()).then(shopApplyOwned);
   }).then(dropUnowned, dropUnowned);
 }
+// An order the player opened and never paid blocks every other product
+// (ORDER_PENDING), so drop it first; the server refuses to cancel a paid one.
+function buyProduct(c, st, pid) {
+  const p = st && st.pendingOrder;
+  let first = null;
+  if (p && p.productId !== pid && p.status === "charged") first = Promise.resolve(c.resume()).then(shopApplyOwned);
+  else if (p && p.productId !== pid && typeof c.cancel === "function") first = c.cancel(p.id);
+  return Promise.resolve(first).then(() => c.purchase(pid)).then(shopApplyOwned);
+}
 // kind: "deck" | "table"
 function buyItem(kind, id) {
   if (shopBusy) return;
@@ -2295,7 +2317,7 @@ function buyItem(kind, id) {
     if (owned.has(id)) return;
     const prod = st && st.ready && st.catalog && (st.catalog.products || []).find(p => p.id === pid);
     if (!prod) throw new Error("no_product");
-    return Promise.resolve(c.purchase(pid)).then(shopApplyOwned);
+    return buyProduct(c, st, pid);
   }).then(() => {
     done();
     if (owned.has(id)) { wear(); toast(t(kind === "deck" ? "deckBought" : "tableBought", name)); }
@@ -2441,40 +2463,48 @@ function buildChatPicker() {
   });
   const custom = document.createElement("button");
   custom.type = "button";
-  if (canType()) {
+  const voice = chatForVoice && !canTalk();   // opened by the locked mic: sell voice here
+  if (!voice && canType()) {
     custom.className = "chat-phrase chat-custom-toggle";
     custom.textContent = t("customChat");
     custom.setAttribute("aria-expanded", "false");
     custom.addEventListener("click", () => setCustomChatOpen(true, true));
     ph.appendChild(custom);
   } else {
-    custom.className = "chat-phrase chat-custom-toggle chat-unlock" + (shopBusy === "chat" ? " busy" : "");
-    custom.textContent = t("chatUnlock", CHAT_PRICE);
+    custom.className = "chat-phrase chat-custom-toggle chat-unlock" + (shopBusy === (voice ? "voice" : "chat") ? " busy" : "");
+    custom.textContent = voice ? t("voiceUnlock", VOICE_PRICE) : t("chatUnlock", CHAT_PRICE);
     custom.addEventListener("click", buyChat);
     ph.appendChild(custom);
     const note = document.createElement("p");
     note.className = "chat-unlock-note";
-    note.textContent = t("chatUnlockNote");
+    note.textContent = t(voice ? "voiceUnlockNote" : "chatUnlockNote");
     ph.appendChild(note);
   }
 }
-// One purchase unlocks typing; on success the box opens for the first message.
+// Buys typing, or voice when the locked mic opened the window. On success the box
+// opens for the first message; for voice the window closes and the mic waits for its tap.
 function buyChat() {
   if (shopBusy) return;
   const c = deckCommerce();
   if (!c) { toast(t("deckOff")); return; }
-  shopBusy = "chat"; buildChatPicker();
+  const voice = chatForVoice, pid = voice ? "chat_voice" : "chat_custom";
+  const has = () => voice ? voiceOwned : chatOwned;
+  shopBusy = voice ? "voice" : "chat"; buildChatPicker();
   const done = () => {
     shopBusy = ""; buildChatPicker();
-    if (chatOwned) { toast(t("chatBought")); if (chatOpen) setCustomChatOpen(true, true); }
+    if (has()) {
+      toast(t(voice ? "voiceBought" : "chatBought"));
+      if (voice) closeChatPicker();
+      else if (chatOpen) setCustomChatOpen(true, true);
+    }
     else toast(t("deckRetry"));
   };
   Promise.resolve(c.getState()).then(st => {
     shopApplyOwned(st);
-    if (chatOwned) return;
-    const prod = st && st.ready && st.catalog && (st.catalog.products || []).find(p => p.id === "chat_custom");
+    if (has()) return;
+    const prod = st && st.ready && st.catalog && (st.catalog.products || []).find(p => p.id === pid);
     if (!prod) throw new Error("no_product");
-    return Promise.resolve(c.purchase("chat_custom")).then(shopApplyOwned);
+    return buyProduct(c, st, pid);
   }).then(done).catch(e => {
     if (e && (e.code === "CANCELLED" || e.message === "User cancelled")) { shopBusy = ""; buildChatPicker(); return; }
     // A finished purchase may have lost its answer: read ownership before saying so.
@@ -2513,10 +2543,10 @@ function renderChatLog() {
 }
 
 let chatOpen = false;
-function openChatPicker() {
+function openChatPicker(forVoice) {
   const p = document.getElementById("chatPicker");
   if (!p) return;
-  chatOpen = true;
+  chatOpen = true; chatForVoice = forVoice === true;
   buildChatPicker();
   p.classList.add("show"); p.setAttribute("aria-hidden", "false");
   renderChatLog();
@@ -2525,7 +2555,7 @@ function closeChatPicker() {
   const p = document.getElementById("chatPicker");
   if (!p) return;
   setCustomChatOpen(false, false);
-  chatOpen = false;
+  chatOpen = false; chatForVoice = false;
   p.classList.remove("show"); p.setAttribute("aria-hidden", "true");
 }
 function toggleChatPicker() { chatOpen ? closeChatPicker() : openChatPicker(); }
@@ -2731,9 +2761,12 @@ function syncVoiceButton() {
   b.hidden = !nativeVoiceApi() || ((!online || !voiceJoined || !voiceRoomId) && !voiceOn && !voiceBusy);
   b.classList.toggle("on", voiceOn);
   b.classList.toggle("busy", voiceBusy);
+  // Talking is its own unlock (canTalk). A live mic can always be turned off.
+  const locked = !b.hidden && !voiceOn && !voiceBusy && !canTalk();
+  b.classList.toggle("locked", locked);
   b.setAttribute("aria-pressed", String(voiceOn));
   b.setAttribute("aria-busy", String(voiceBusy));
-  const label = LANG === "en" ? (voiceClosing ? "Turning microphone off" : voiceBusy ? "Cancel voice connection" : voiceOn ? "Turn microphone off" : "Turn microphone on")
+  const label = locked ? t("voiceUnlock", VOICE_PRICE) : LANG === "en" ? (voiceClosing ? "Turning microphone off" : voiceBusy ? "Cancel voice connection" : voiceOn ? "Turn microphone off" : "Turn microphone on")
     : voiceClosing ? "Микрофон унтарч байна" : voiceBusy ? "Дуут холболтыг цуцлах" : voiceOn ? "Микрофон унтраах" : "Микрофон асаах";
   b.setAttribute("aria-label", label); b.title = label;
   const count = document.getElementById("voiceCount");
@@ -2788,7 +2821,7 @@ function stopVoice() {
   if (v && hadVoice) closeNativeVoice(v);
   syncVoiceButton();
 }
-async function toggleVoice() {
+async function toggleVoice(ev) {
   const v = nativeVoiceApi();
   if (!v) return;
   initNativeVoice();
@@ -2796,6 +2829,14 @@ async function toggleVoice() {
   if (voiceWanted || voiceOn || voiceBusy) { stopVoice(); return; }
   if (!online || !voiceJoined || !voiceRoomId) return;
   if (voicePending) return;
+  // Not bought: the chat window, with the voice unlock. The mic itself still
+  // needs its own tap afterwards (the host only opens it from one).
+  if (!canTalk()) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();   // a tap outside the window closes it
+    setCustomChatOpen(false, false);                      // from a half-written message too
+    openChatPicker(true);
+    return;
+  }
   const seq = ++voiceSeq;
   const opts = { channel: voiceChannelFor(voiceRoomId), scope: openTable || srvMode ? "game" : "room" };
   voiceWanted = opts; voiceLastChannel = opts.channel; voiceBusy = voicePending = true; syncVoiceButton();

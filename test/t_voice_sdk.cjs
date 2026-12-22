@@ -32,6 +32,11 @@ async function main() {
     c.start({userId:'actual-sdk', userName:'SDK check', roomId:w.roomId, playerIds:[]});
     await w.advance(2000);
     assert.equal(c.el('voiceToggle').hidden, false);
+    if (isPublic) {   // an open table's mic is locked until voice is bought
+      c.click('voiceToggle'); await w.advance(1);
+      assert.equal(requests.length, 0, 'a locked mic asks the host for nothing');
+      c.run("closeChatPicker(); shopApplyOwned({ owned: ['chat:voice'] })");
+    }
     c.click('voiceToggle'); await w.advance(1);
     assert.equal(c.read('voiceOn'), true);
     assert.equal(c.el('voiceCount').textContent, '2');

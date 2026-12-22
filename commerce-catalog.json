@@ -1,5 +1,5 @@
 {
-  "version": "v3",
+  "version": "v4",
   "products": [
     {
       "id": "deck_felt",
@@ -79,6 +79,14 @@
       "amount": 500,
       "grants": [
         "chat:custom"
+      ]
+    },
+    {
+      "id": "chat_voice",
+      "name": "13 · Дуут чат / Voice chat",
+      "amount": 500,
+      "grants": [
+        "chat:voice"
       ]
     }
   ]

@@ -23,12 +23,14 @@ function native(c) {
     };
   `);
 }
+// owned: false → an account that has not bought voice.
 async function room(options = {}) {
   const w = new World();
   const c = w.add('voice-a', 'Alice', { mode: options.public ? 'single' : 'multiplayer', pick: 'online', roomId: w.roomId });
   native(c);
   c.start({userId:'voice-a', userName:'Alice', roomId:w.roomId, playerIds:[]});
   await w.advance(2000);
+  if (options.public && options.owned !== false) c.run('voiceOwned = true; syncVoiceButton()');
   return {w,c};
 }
 test('private room microphone is off until tapped, and uses native room scope', async () => {
@@ -50,6 +52,83 @@ test('public table uses its actual shared table id and game scope', async () => 
   eq(c.read('voiceCalls[0][1].scope'), 'game');
   eq(c.read('voiceCalls[0][1].channel'), c.read("voiceChannelFor('public-13-1')"));
   ok(c.read("voiceChannelFor('public-13-1') !== voiceChannelFor('public-13-2')"));
+});
+test('at an open table voice is its own 500₮ unlock, apart from typing', async () => {
+  const {w,c} = await room({public:true, owned:false});
+  // The shop as the platform runs it: an unpaid order stays open and blocks other products.
+  c.run(`
+    var log = [], pay = false, order = null, own = [];
+    Usion.commerce = {
+      getState: () => Promise.resolve({ ready: true, owned: own.slice(), pendingOrder: order,
+        catalog: { products: [{ id: 'chat_custom', amount: 500 }, { id: 'chat_voice', amount: 500 }, { id: 'deck_felt', amount: 500 }] } }),
+      resume: () => Promise.resolve({ owned: own.slice() }),
+      cancel: id => { log.push('cancel ' + id); order = null; return Promise.resolve({}); },
+      purchase: id => {
+        log.push('buy ' + id);
+        if (order && order.productId !== id) return Promise.reject(Object.assign(new Error('pending'), { code: 'ORDER_PENDING' }));
+        order = { id: 'o-' + id, productId: id, status: 'awaiting_payment' };
+        if (!pay) return Promise.reject(Object.assign(new Error('User cancelled'), { code: 'CANCELLED' }));
+        order = null; own.push({ chat_custom: 'chat:custom', chat_voice: 'chat:voice', deck_felt: 'deck:felt' }[id]);
+        return Promise.resolve({ owned: own.slice() });
+      }
+    };
+    var locked = () => document.getElementById('voiceToggle').classList.contains('locked');
+  `);
+  const unlock = () => c.doc.querySelectorAll('.chat-custom-toggle')[0];
+  eq(c.read('openTable'), true);
+  eq(c.read('locked()'), true, 'the mic shows its lock');
+  eq(/500/.test(c.read("document.getElementById('voiceToggle').title")), true, 'and its price');
+  c.click('voiceToggle'); await w.advance(1);
+  eq(c.read('voiceCalls.length'), 0, 'a locked mic never opens');
+  eq(c.read('chatOpen'), true, 'it opens the chat window');
+  eq(unlock().textContent, c.read("t('voiceUnlock', 500)"), 'which sells voice');
+  eq(c.read('log.length'), 0, 'the tap alone buys nothing');
+  unlock().dispatch('click'); await w.advance(5);
+  eq(c.read('locked() && !voiceOwned'), true, 'backing out of the payment keeps the lock');
+  // Typing next: the unpaid voice order must not stand in its way.
+  c.run('closeChatPicker(); pay = true; log = [];');
+  c.click('chatToggle'); await w.advance(1);
+  eq(unlock().textContent, c.read("t('chatUnlock', 500)"), 'the chat button sells typing');
+  unlock().dispatch('click'); await w.advance(5);
+  eq(c.read('log'), ['cancel o-chat_voice', 'buy chat_custom'], 'the unpaid order is dropped first');
+  eq(c.read('chatOwned && canType()'), true);
+  eq(c.read('locked() && !canTalk()'), true, 'typing does not bring voice with it');
+  // Now voice, while already able to type.
+  c.run('closeChatPicker(); log = [];');
+  c.click('voiceToggle'); await w.advance(1);
+  eq(unlock().textContent, c.read("t('voiceUnlock', 500)"));
+  unlock().dispatch('click'); await w.advance(5);
+  eq(c.read('log'), ['buy chat_voice']);
+  eq(c.read('locked()'), false, 'bought: the lock is gone');
+  eq(c.read('chatOpen || customChatOpen'), false, 'back at the table, not in the text box');
+  eq(c.read('voiceCalls.length'), 0, 'the mic waits for its own tap');
+  c.click('voiceToggle'); await w.advance(1);
+  eq(c.read('voiceOn'), true);
+  // The same trap for the shop's own goods: an unpaid order, then a deck.
+  c.run("order = { id: 'o-x', productId: 'deck_neon', status: 'awaiting_payment' }; log = []; buyItem('deck', 'felt')");
+  await w.advance(5);
+  eq(c.read('log'), ['cancel o-x', 'buy deck_felt']);
+  eq(c.read("deckOwned.has('felt')"), true);
+  eq(w.errors(), []);
+});
+test('voice alone does not unlock typing', async () => {
+  const {c} = await room({public:true});
+  eq(c.read('canTalk()'), true);
+  eq(c.read('canType()'), false);
+});
+test('friends in a chat-invite room talk for free', async () => {
+  const {w,c} = await room();
+  eq(c.read('voiceOwned'), false);
+  eq(c.read("document.getElementById('voiceToggle').classList.contains('locked')"), false);
+  c.click('voiceToggle'); await w.advance(1);
+  eq(c.read('voiceOn'), true);
+});
+test('a live microphone can be turned off even without the unlock', async () => {
+  const {w,c} = await room({public:true}); c.click('voiceToggle'); await w.advance(1);
+  c.run('voiceOwned = false; syncVoiceButton()');
+  eq(c.read("document.getElementById('voiceToggle').classList.contains('locked')"), false, 'no lock over a live mic');
+  c.click('voiceToggle'); await w.advance(1);
+  eq(c.read('voiceOn'), false);
 });
 test('leaving for bots closes native capture and hides the microphone', async () => {
   const {w,c} = await room(); c.click('voiceToggle'); await w.advance(1);

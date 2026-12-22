@@ -656,6 +656,14 @@ body.has-side-seats .turn-line {
   border-radius: 9px; background: var(--gold-hi); color: var(--ink);
   font-size: 10px; font-weight: 800; line-height: 16px; pointer-events: none;
 }
+/* Voice not bought: a gold lock on the mic. It opens the chat window, so it
+   shows only where the chat button does (not in the waiting room). */
+.voice-toggle .voice-lock {
+  display: none; position: absolute; top: -6px; right: -6px; width: 17px; height: 17px;
+  padding: 2.5px; border-radius: 50%; background: var(--gold-hi); color: var(--ink); pointer-events: none;
+}
+.voice-toggle.locked .voice-lock { display: block; }
+.chat-toggle:not(.show-btn) + .voice-toggle.locked { display: none; }
 
 .chat-picker {
   --chat-keyboard-inset: 0px;
