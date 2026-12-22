@@ -254,6 +254,33 @@ export function createApp({ store, identity, notifier, leadMs = TOUR_REMIND_LEAD
   return { handle, runDue, runTournament: () => tournament.tick(now()), prune: () => store.prune(now() - 3 * DAY) };
 }
 
+/** Parks the running online tables in the store when the container is told to
+ *  stop, so a release does not break them up (docker waits 10 s, then kills). */
+export function saveOnStop({ store, live, log = console, exit = (c) => process.exit(c), signals = process }) {
+  let once = null;
+  const stop = () => (once ||= (async () => {
+    const giveUp = setTimeout(() => { log.error('saving the tables took too long'); exit(1); }, 8000);
+    try {
+      const rows = live.stop();
+      await store.live.save(Date.now(), rows);
+      log.log(`stopping: ${rows.length - 1} tables saved`);
+    } catch (e) { log.error('saving the tables failed', e.message); }
+    clearTimeout(giveUp);
+    exit(0);
+  })());
+  signals.on('SIGTERM', stop); signals.on('SIGINT', stop);
+  return stop;
+}
+/** The tables the last container parked. Older than LIVE_MAX_MS: everybody has gone. */
+export async function restoreTables({ store, restore, log = console }) {
+  try {
+    const n = restore(await store.live.take(Date.now() - LIVE_MAX_MS));
+    if (n) log.log(`${n} tables restored`);
+    return n;
+  } catch (e) { log.error('restoring the tables failed', e.message); return 0; }
+}
+const LIVE_MAX_MS = 5 * 60 * 1000;
+
 async function main() {
   const env = process.env;
   // USION_* names and the game host guide names (SERVICE_ID, API_URL, NOTIFY_SECRET) both work.
@@ -268,7 +295,9 @@ async function main() {
   const port = Number(env.PORT) || 3000;
   const http = createServer(app.handle);
   // Live tables: the server deals, keeps every hand and runs the clock (sockets.mjs).
-  attachSockets(http, { identity });
+  const sockets = attachSockets(http, { identity });
+  await restoreTables({ store, restore: sockets.rooms.restore });
+  saveOnStop({ store, live: sockets });
   http.listen(port, () => console.log(
     `13 on :${port} · store ${store.kind} · reminders ${notifier.enabled ? 'on' : 'off (service id or notify secret missing)'}`));
   if (store.kind === 'memory' && env.NODE_ENV === 'production') console.warn('MONGODB_URI is not set: reminder sign-ups are lost on every restart.');

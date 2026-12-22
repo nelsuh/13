@@ -7,6 +7,10 @@
 //   invite room — the Usion chat room's people: waiting room, READY, the host
 //                 deals; a player who goes is folded out of the match.
 //
+// A release: dump() on shutdown, restore() on the next start. Every table goes on
+// with the same cards, points and turn; it waits (paused) until its people have
+// reconnected, RESUME_MS at most.
+//
 // Nothing here touches a socket: `send(userId, event, data)` is injected, and so
 // is the clock, so the whole thing runs under a fake clock in tests.
 import { createMatch } from './match.mjs';
@@ -19,13 +23,16 @@ export const DROP_MOVE_MS = 3000;      // a disconnected player's turn: the engi
 export const BOT_MS = 900;             // a bot "thinks"
 export const HAND_PAUSE_MS = 7500;     // last trick on the table + the results screen
 export const OPEN_RESTART_MS = 8000;   // champion screen, then the open table goes again
+export const RESUME_MS = 12000;        // after a release a table waits this long for its people
+export const BACK_GONE_MS = 45000;     // …and keeps the seat of someone still missing this long
+const LIVE_V = 1;                      // bump when a saved table can no longer be read by the new code
 export const OPEN_LOSE_AT = 20;
 export const OPEN_SEATS = 4;
 const LOSE_AT_CHOICES = [20, 30, 50];
 
 export function createRooms({ send, clock = { now: () => Date.now(), setTimeout, clearTimeout }, log = console, onMatchOver = () => {}, timing = {} } = {}) {
   // Tests shorten these; production uses the exported values.
-  const T = Object.assign({ TURN_MS, OPEN_TURN_MS, AFK_TURN_MS, GONE_MS, DROP_MOVE_MS, BOT_MS, HAND_PAUSE_MS, OPEN_RESTART_MS }, timing);
+  const T = Object.assign({ TURN_MS, OPEN_TURN_MS, AFK_TURN_MS, GONE_MS, DROP_MOVE_MS, BOT_MS, HAND_PAUSE_MS, OPEN_RESTART_MS, RESUME_MS, BACK_GONE_MS }, timing);
   const rooms = new Map();             // key → room
   const users = new Map();             // userId → { profile, connected, roomKey, goneTimer }
   let openSeq = 0;
@@ -73,6 +80,7 @@ export function createRooms({ send, clock = { now: () => Date.now(), setTimeout,
   // Whatever the match is waiting for next, arm it.
   function schedule(room) {
     const g = room.match;
+    if (room.paused) { clearTurn(room); return; }      // just restored: resume() schedules
     if (!g) { clearTurn(room); return; }
     const m = g.m;
     if (m.phase === 'hand') { later(room, T.HAND_PAUSE_MS, () => { g.deal(); afterMove(room); }); return; }
@@ -114,10 +122,12 @@ export function createRooms({ send, clock = { now: () => Date.now(), setTimeout,
   function matchOver(room) {
     const g = room.match;
     try { onMatchOver(room, g); } catch (e) { log.error('onMatchOver', e); }
-    if (room.mode === 'open') {
-      room.restartAt = clock.now() + T.OPEN_RESTART_MS;
-      room.restartTimer = clock.setTimeout(() => { room.restartTimer = null; room.restartAt = 0; restartOpen(room); }, T.OPEN_RESTART_MS);
-    }
+    armRestart(room);
+  }
+  function armRestart(room) {
+    if (room.mode !== 'open') return;
+    room.restartAt = clock.now() + T.OPEN_RESTART_MS;
+    room.restartTimer = clock.setTimeout(() => { room.restartTimer = null; room.restartAt = 0; restartOpen(room); }, T.OPEN_RESTART_MS);
   }
 
   // ── open tables ───────────────────────────────────────────────────────
@@ -239,7 +249,7 @@ export function createRooms({ send, clock = { now: () => Date.now(), setTimeout,
       // Keep their seat's name/avatar fresh and let everyone see they're back.
       if (room.match) room.match.m.players.forEach(p => { if (p.id === id) { p.name = u.profile.name || p.name; p.avatar = u.profile.avatar || p.avatar; } });
       if (wasAway) rearmIfTurn(room, id);
-      broadcast(room);
+      if (!resumeIfAllBack(room)) broadcast(room);
     }
     return room;
   }
@@ -283,11 +293,67 @@ export function createRooms({ send, clock = { now: () => Date.now(), setTimeout,
     }
     if (!members(room).some(x => users.get(x) && users.get(x).roomKey === room.key)) { destroy(room); return; }
     if (g) schedule(room);
+    if (!resumeIfAllBack(room)) broadcast(room);
+  }
+
+  // ── across a release ──────────────────────────────────────────────────
+  const peopleOf = (room) => [...users.values()].filter(u => u.roomKey === room.key);
+  /** Everything needed to go on in another process. Stops this one's clocks. */
+  function dump() {
+    const rows = [];
+    for (const u of users.values()) if (u.goneTimer) clock.clearTimeout(u.goneTimer);
+    for (const room of rooms.values()) {
+      clearTurn(room);
+      if (room.restartTimer) clock.clearTimeout(room.restartTimer);
+      if (room.pauseTimer) clock.clearTimeout(room.pauseTimer);
+      const people = peopleOf(room).map(u => u.profile);
+      if (!people.length) continue;
+      rows.push({ _id: room.key, json: JSON.stringify({ v: LIVE_V, people, mode: room.mode, roomId: room.roomId, lobby: room.lobby,
+        ready: room.ready, loseAt: room.loseAt, missed: [...room.missed], match: room.match ? room.match.m : null }) });
+    }
+    rows.push({ _id: 'seq', json: JSON.stringify({ v: LIVE_V, openSeq }) });   // «open-N» keys are never reused
+    return rows;
+  }
+  /** Before the first connection: the tables of the process before this one. */
+  function restore(rows) {
+    let n = 0;
+    for (const row of rows) {
+      try {
+        const d = JSON.parse(row.json);
+        if (d.v !== LIVE_V) continue;
+        if (row._id === 'seq') { openSeq = Math.max(openSeq, d.openSeq); continue; }
+        const room = { key: row._id, mode: d.mode, match: d.match ? createMatch(d.match.players, { state: d.match }) : null, timer: null, deadline: 0,
+          missed: new Map(d.missed), restartTimer: null, restartAt: 0, paused: true, wasOver: !!d.match && d.match.phase === 'over' };
+        if (d.mode === 'invite') Object.assign(room, { roomId: d.roomId, lobby: d.lobby, ready: d.ready, loseAt: d.loseAt });
+        rooms.set(room.key, room);
+        for (const profile of d.people) {
+          const u = user(profile.id);
+          Object.assign(u, { profile, roomKey: room.key, connected: false });
+          u.goneTimer = clock.setTimeout(() => { u.goneTimer = null; if (!u.connected) leave(u.id); }, T.BACK_GONE_MS);
+        }
+        room.pauseTimer = clock.setTimeout(() => resume(room), T.RESUME_MS);
+        n += 1;
+      } catch (e) { log.error('restore', row._id, e); }
+    }
+    return n;
+  }
+  function resume(room) {
+    if (!room.paused || rooms.get(room.key) !== room) return;
+    room.paused = false;
+    clock.clearTimeout(room.pauseTimer); room.pauseTimer = null;
+    if (room.wasOver && room.match.m.phase === 'over') armRestart(room);   // its result is already filed
+    else schedule(room);
     broadcast(room);
+  }
+  function resumeIfAllBack(room) {
+    if (!room.paused || !peopleOf(room).every(u => u.connected)) return false;
+    resume(room);
+    return true;
   }
 
   function destroy(room) {
     clearTurn(room);
+    if (room.pauseTimer) clock.clearTimeout(room.pauseTimer);
     if (room.restartTimer) clock.clearTimeout(room.restartTimer);
     rooms.delete(room.key);
   }
@@ -298,6 +364,6 @@ export function createRooms({ send, clock = { now: () => Date.now(), setTimeout,
     for (const other of members(room)) if (other !== id && user(other).connected) send(other, event, Object.assign({ from: id }, data));
   }
 
-  return { joinOpen, joinInvite, setReady, startInvite, move, connect, disconnect, setDeck, leave, relay, roomOf, stateFor,
+  return { dump, restore, joinOpen, joinInvite, setReady, startInvite, move, connect, disconnect, setDeck, leave, relay, roomOf, stateFor,
     rooms, users, _schedule: schedule };
 }

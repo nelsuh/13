@@ -376,6 +376,12 @@ can never hang.
   20 s after the draw, unfinished stages, and the live scores of the stage in
   play. At a table it polls every 30 s, only to re-file a lost result. Tests hold
   both cases to ≤ 30 ops a minute.
+- **Releases.** On SIGTERM the server parks the open tables and invite rooms in
+  `t13_live_tables` (`saveOnStop()`); the next container takes them before it
+  listens and each table waits up to 12 s for its people to reconnect. Bump
+  `LIVE_V` in `server/rooms.mjs` when saved tables can no longer be read.
+- **No gambling.** Opening the game shows a reminder once a day per phone, in
+  every launch mode (`showFairNotice()`), above the invitation below.
 - **Invitation.** Opening the app while registration is open and you are not
   registered shows «Өнөөдөр тэмцээнтэй! Оролцох уу?» (`showTourInvite()`):
   «ОРОЛЦОЁ» registers and opens the tournament, «Үгүй» leaves the home page and

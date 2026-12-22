@@ -286,3 +286,67 @@ test('the last player leaving tears the table down', () => {
   assert.equal(w.rooms.rooms.size, 0);
   w.clock.advance(HAND_PAUSE_MS * 10);
 });
+
+test('a release: an open table goes on with the same cards, points and turn once everyone is back', () => {
+  const a = world();
+  a.join('u1'); a.rooms.joinOpen('u1'); a.join('u2'); a.rooms.joinOpen('u2');
+  a.clock.advance(8000);
+  const g1 = structuredClone(a.last('u1').game), key = a.last('u1').room.key;
+  const rows = JSON.parse(JSON.stringify(a.rooms.dump()));
+  a.clock.advance(120000);
+  assert.deepEqual(a.last('u1').game, g1, 'the old process no longer plays');
+
+  const b = world();
+  assert.equal(b.rooms.restore(rows), 1);
+  b.join('u1'); b.rooms.joinOpen('u1');
+  b.clock.advance(5000);
+  assert.deepEqual(b.last('u1').game, g1, 'same cards, waits for u2');
+  b.join('u2'); b.rooms.joinOpen('u2');
+  assert.equal(b.last('u2').room.key, key);
+  assert.ok(b.last('u2').game.mySeat >= 0);
+  b.clock.advance(120000);
+  assert.notDeepEqual(b.last('u1').game, g1, 'and plays on');
+  // A new table never takes the restored one's key.
+  ['u3', 'u4', 'u5'].forEach(id => { b.join(id); b.rooms.joinOpen(id); });
+  assert.equal(new Set([...b.rooms.rooms.values()]).size, b.rooms.rooms.size);
+  assert.notEqual(b.rooms.roomOf('u5').key, key);
+});
+
+test('a release: an invite room keeps its waiting room, and a match in play', () => {
+  const a = world();
+  ['h', 'g'].forEach(id => { a.join(id); a.rooms.joinInvite(id, 'r1'); });
+  ['p', 'q'].forEach(id => { a.join(id); a.rooms.joinInvite(id, 'r2'); a.rooms.setReady(id, true); });
+  a.rooms.setReady('g', true);
+  a.rooms.startInvite('p', { loseAt: 50 });
+  const cards = a.last('q').game.myHand;
+  const b = world();
+  assert.equal(b.rooms.restore(a.rooms.dump()), 2);
+  ['h', 'g', 'p', 'q'].forEach(id => b.join(id));
+  assert.deepEqual(b.last('h').room.lobby.players.map(p => p.id), ['h', 'g']);
+  assert.equal(b.last('h').room.lobby.ready.g, true);
+  assert.deepEqual(b.last('q').game.myHand, cards);
+  assert.equal(b.last('q').game.loseAt, 50);
+  assert.ok(playFor(b, 'p') || playFor(b, 'q'), 'the player on turn can move');
+});
+
+test('a release on the champion screen: the open table still starts again', () => {
+  const a = world();
+  a.join('u1'); a.rooms.joinOpen('u1');
+  for (let i = 0; i < 4000 && a.last('u1').game.phase !== 'over'; i++) a.clock.advance(1000);
+  assert.equal(a.last('u1').game.phase, 'over');
+  const b = world();
+  b.rooms.restore(a.rooms.dump());
+  b.join('u1');
+  b.clock.advance(OPEN_RESTART_MS + 100);
+  assert.equal(b.last('u1').game.phase, 'playing');
+  assert.equal(b.last('u1').game.handNo, 1);
+});
+
+test('a release: nobody comes back, the table goes', () => {
+  const a = world();
+  a.join('u1'); a.rooms.joinOpen('u1');
+  const b = world();
+  b.rooms.restore(a.rooms.dump());
+  b.clock.advance(120000);
+  assert.equal(b.rooms.rooms.size, 0);
+});

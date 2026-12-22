@@ -27,8 +27,10 @@ export function attachSockets(httpServer, { identity, log = console, clock, onMa
   const sockets = new Map();     // userId → Set<socket>
   const send = (id, ev, data) => { const set = sockets.get(id); if (set) for (const s of set) s.emit(ev, data); };
   const rooms = createRooms({ send, clock, log, onMatchOver, timing });
+  let stopping = false;
 
   io.use(async (socket, next) => {
+    if (stopping) return next(new Error('restarting'));
     const auth = socket.handshake.auth || {};
     try {
       const user = await identity.verify(auth.token);
@@ -56,6 +58,7 @@ export function attachSockets(httpServer, { identity, log = console, clock, onMa
       budget -= 1; return true;
     };
     const on = (ev, fn) => socket.on(ev, (data, cb) => {
+      if (stopping) { if (typeof cb === 'function') cb({ error: 'restarting' }); return; }
       if (!ok()) { if (typeof cb === 'function') cb({ error: 'rate_limited' }); return; }
       let r;
       try { r = fn(data && typeof data === 'object' ? data : {}); } catch (e) { log.error('socket', ev, e); r = { error: 'server_error' }; }
@@ -79,10 +82,16 @@ export function attachSockets(httpServer, { identity, log = console, clock, onMa
     });
 
     socket.on('disconnect', () => {
+      if (stopping) return;
       const set = sockets.get(id);
       if (set) { set.delete(socket); if (!set.size) { sockets.delete(id); rooms.disconnect(id); } }
     });
   });
 
-  return { io, rooms };
+  // A release: hand the tables over. From here nothing changes them any more, so
+  // no phone is ever ahead of what was saved. The sockets are left to break with
+  // the process: io.close() would tell the phones to go away and not reconnect.
+  function stop() { stopping = true; return rooms.dump(); }
+
+  return { io, rooms, stop };
 }

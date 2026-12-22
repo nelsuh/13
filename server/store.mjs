@@ -19,8 +19,13 @@ export function memoryStore() {
     if (!tournaments.has(startsAt)) tournaments.set(startsAt, { attendance: new Map() });
     return tournaments.get(startsAt);
   }
+  let live = [];
   return {
     kind: 'memory',
+    live: {
+      async save(at, rows) { live = rows.map(r => ({ ...r, at })); },
+      async take(since) { const rows = live.filter(r => r.at >= since); live = []; return rows; },
+    },
     async ping() {},
     async getPref(userId) { return prefs.get(userId) || null; },
     async standingRegistrations(since = 0) { return [...prefs.values()].filter(p => (p.daily || p.tournamentDaily) && (p.dailySeen ?? 0) >= since); },
@@ -176,6 +181,7 @@ export async function mongoStore(uri, dbName = 't13') {
   const tables = db.collection('tournament_tables');
   const champions = db.collection('tournament_champions');
   const supporters = db.collection('t13_supporters'), donations = db.collection('t13_supporter_donations');
+  const live = db.collection('t13_live_tables');
   const drawProjection = { draw: 1, drawSeed: 1, openedAt: 1 };
   // Both writes target one document, so accepting attendance and freezing the
   // draw serialize even when two server instances handle the requests.
@@ -200,6 +206,19 @@ export async function mongoStore(uri, dbName = 't13') {
   await supporters.createIndex({ total: -1, lastAt: 1 });
   return {
     kind: 'mongo',
+    // The running online tables, parked here while a release swaps the container:
+    // written on SIGTERM, taken (and cleared) by the next start.
+    live: {
+      async save(at, rows) {
+        await live.deleteMany({});
+        if (rows.length) await live.insertMany(rows.map(r => ({ ...r, at })));
+      },
+      async take(since) {
+        const rows = await live.find({}).toArray();
+        if (rows.length) await live.deleteMany({});
+        return rows.filter(r => r.at >= since);
+      },
+    },
     async ping() { await db.command({ ping: 1 }); },
     async getPref(userId) { return prefs.findOne({ _id: userId }); },
     // 2026-12-06: unfiltered, this scanned every pref and took over 4 s, longer

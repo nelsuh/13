@@ -26,6 +26,25 @@ test("a no-invite launch stops on the menu: nothing dealt, nothing joined", asyn
   ok(!shown(c, "onlineOverlay") && !shown(c, "setupOverlay"), "no other overlay on top");
 });
 
+test("the no-gambling reminder: on opening the game, solo or invited, once a day", async () => {
+  const w = new World();
+  const c = launchSolo(w, "f1", "Alice");
+  await w.advance(500);
+  ok(shown(c, "fairOverlay"), "up on launch");
+  eq(c.el("fairTitle").textContent, "Мөрийтэй тоглох хориотой");
+  c.click("fairOk");
+  ok(!shown(c, "fairOverlay") && shown(c, "menuOverlay"), "one tap: the menu");
+  c.run("showFairNotice()");                               // opened again the same day
+  ok(!shown(c, "fairOverlay"), "not twice a day");
+  await w.advance(24 * 3600e3);
+  c.run("showFairNotice()");
+  ok(shown(c, "fairOverlay"), "again the next day");
+  const inv = w.add("f2", "Bob", { mode: "multiplayer", roomId: w.roomId });
+  inv.start({ userId: "f2", userName: "Bob", roomId: w.roomId, playerIds: ["f2"] });
+  await w.advance(500);
+  ok(shown(inv, "fairOverlay"), "a chat invite sees it too");
+});
+
 test("first paint, before Usion.init: the menu — not the rules card, not the hall", async () => {
   const w = new World();
   const c = w.add("m0", "Alice", { mode: "single", roomId: "standalone_m0", pick: "none" });

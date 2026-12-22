@@ -370,6 +370,10 @@ const STR = {
     tourRegFail: "Бүртгэж чадсангүй. Дахин оролдоно уу.",
     tourNoCloud: "Тэмцээн зөвхөн Usion апп дотор ажиллана.",
     tourLate: "Таны ширээ эхэлчихсэн тул энэ шатанд оролцох боломжгүй.",
+    fairTitle: "Мөрийтэй тоглох хориотой",
+    fairText: "Мөнгө болон эд зүйлээр бооцоо тавьж тоглох, мөрийтэй тоглоом зохион байгуулахыг хатуу хориглоно.",
+    fairText2: "Та бүхэн аливаа хэлбэрийн мөрийтэй тоглоомд оролцохгүй байхыг анхаарна уу.",
+    fairOk: "Ойлголоо",
     tourInviteTitle: "Өнөөдөр тэмцээнтэй! Оролцох уу?",
     tourInviteWhen: hm => "Өнөөдөр " + hm + "-д эхэлнэ",
     tourInviteFirst: "Хамгийн түрүүнд бүртгүүлээрэй",
@@ -683,6 +687,10 @@ const STR = {
     tourRegFail: "Couldn't register. Please try again.",
     tourNoCloud: "Tournaments only work inside the Usion app.",
     tourLate: "Your table already started, so you can't play this stage.",
+    fairTitle: "Gambling is not allowed",
+    fairText: "Betting money or belongings on games and organizing gambling are strictly prohibited.",
+    fairText2: "Please do not take part in gambling of any kind.",
+    fairOk: "I understand",
     tourInviteTitle: "Tournament today! Want to play?",
     tourInviteWhen: hm => "Starts today at " + hm,
     tourInviteFirst: "Be the first to register",
@@ -3560,10 +3568,32 @@ function launchedSolo(config) {
   } catch (_) { return false; }
 }
 
+// ── No gambling: a reminder on opening the game, once a day, in every mode ──
+const FAIR_KEY = "t13:fairNotice";
+function fairDay() { const d = new Date(Date.now()); return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); }
+function showFairNotice() {
+  const ov = document.getElementById("fairOverlay");
+  if (!ov) return;
+  try { if (localStorage.getItem(FAIR_KEY) === fairDay()) return; } catch (_) {}
+  for (const id of ["fairTitle", "fairText", "fairText2", "fairOk"]) {
+    const e = document.getElementById(id);
+    if (e) e.textContent = t(id);
+  }
+  ov.classList.add("show");
+}
+(function wireFairNotice() {
+  const ok = document.getElementById("fairOk");
+  if (ok) ok.addEventListener("click", () => {
+    try { localStorage.setItem(FAIR_KEY, fairDay()); } catch (_) {}
+    document.getElementById("fairOverlay").classList.remove("show");
+  });
+})();
+
 if (window.Usion && Usion.init) {
   try {
     Usion.init(async function (config) {
       applyLang(detectLang());   // the platform's language setting is known now
+      showFairNotice();
       myId = config.userId;
       initNativeVoice();
       if (config.userName) myName = config.userName;
