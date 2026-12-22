@@ -4,6 +4,8 @@
 //   open table  — anyone, 4 seats, bots fill the gaps; a newcomer takes over the
 //                 lowest-scoring bot seat (and its points) mid-hand; somebody who
 //                 goes is replaced by a bot; restarts by itself after a match.
+//                 A move over SLOW_MS is a slow one: the SLOW_MAX-th in a match
+//                 puts the player off the table, closed to them until its next match.
 //   invite room — the Usion chat room's people: waiting room, READY, the host
 //                 deals; a player who goes is folded out of the match.
 //
@@ -17,6 +19,8 @@ import { createMatch } from './match.mjs';
 
 export const TURN_MS = 90000;          // a connected player's turn in an invite room
 export const OPEN_TURN_MS = 30000;     // a connected player's turn at an open table
+export const SLOW_MS = 20000;          // open table: a move slower than this is a slow one
+export const SLOW_MAX = 2;             // …this many in a match = off the table (as in daaluu)
 export const AFK_TURN_MS = 20000;      // …after missing two turns in a row
 export const GONE_MS = 15000;          // disconnected this long = gone (seat settled)
 export const DROP_MOVE_MS = 3000;      // a disconnected player's turn: the engine plays it this soon
@@ -32,7 +36,7 @@ const LOSE_AT_CHOICES = [20, 30, 50];
 
 export function createRooms({ send, clock = { now: () => Date.now(), setTimeout, clearTimeout }, log = console, onMatchOver = () => {}, timing = {} } = {}) {
   // Tests shorten these; production uses the exported values.
-  const T = Object.assign({ TURN_MS, OPEN_TURN_MS, AFK_TURN_MS, GONE_MS, DROP_MOVE_MS, BOT_MS, HAND_PAUSE_MS, OPEN_RESTART_MS, RESUME_MS, BACK_GONE_MS }, timing);
+  const T = Object.assign({ TURN_MS, OPEN_TURN_MS, AFK_TURN_MS, GONE_MS, DROP_MOVE_MS, BOT_MS, HAND_PAUSE_MS, OPEN_RESTART_MS, RESUME_MS, BACK_GONE_MS, SLOW_MS, SLOW_MAX }, timing);
   const rooms = new Map();             // key → room
   const users = new Map();             // userId → { profile, connected, roomKey, goneTimer }
   let openSeq = 0;
@@ -50,6 +54,7 @@ export function createRooms({ send, clock = { now: () => Date.now(), setTimeout,
         players: room.lobby.map(id => Object.assign({}, user(id).profile, { connected: user(id).connected })) };
     }
     if (room.match) out.connected = room.match.m.players.map(p => p.isBot || (p.id != null && user(p.id).connected));
+    if (room.slow) out.slow = [...room.slow.keys()];      // one more and they are out
     if (room.restartAt) out.restartIn = Math.max(0, room.restartAt - clock.now());
     // Each player's card deck (a cosmetic): everyone draws your cards in yours.
     const decks = {};
@@ -102,13 +107,29 @@ export function createRooms({ send, clock = { now: () => Date.now(), setTimeout,
       return;
     }
     const turnMs = room.mode === 'open' ? T.OPEN_TURN_MS : T.TURN_MS;
-    const ms = (room.missed.get(p.id) || 0) >= 2 ? T.AFK_TURN_MS : turnMs;
+    // On their last chance the clock stops at SLOW_MS: the table waits no longer.
+    const last = room.slow && (room.slow.get(p.id) || 0) >= T.SLOW_MAX - 1;
+    const ms = last ? Math.min(turnMs, T.SLOW_MS) : (room.missed.get(p.id) || 0) >= 2 ? T.AFK_TURN_MS : turnMs;
+    room.turnAt = clock.now();
     later(room, ms, () => {
       if (m.turn !== seat || m.moveNo !== moveNo || m.handNo !== handNo || m.phase !== 'playing') return;
+      if (countSlow(room, p.id)) return;            // the bot in their seat plays on
       room.missed.set(p.id, (room.missed.get(p.id) || 0) + 1);
       g.act(seat, g.forcedDecision(seat));
       afterMove(room);
     });
+  }
+  /** One more slow move at an open table. True when it was one too many: they are off it. */
+  function countSlow(room, id) {
+    if (!room.slow) return false;
+    const n = (room.slow.get(id) || 0) + 1;
+    room.slow.set(id, n);
+    if (n < T.SLOW_MAX) return false;
+    room.slow.delete(id);
+    room.barred.add(id);
+    leave(id);
+    send(id, 'kicked', { reason: 'slow' });
+    return true;
   }
   // Re-arm the turn clock when the player whose turn it is drops or comes back.
   function rearmIfTurn(room, id) {
@@ -133,7 +154,7 @@ export function createRooms({ send, clock = { now: () => Date.now(), setTimeout,
   // ── open tables ───────────────────────────────────────────────────────
   function humansAt(room) { return room.match ? room.match.m.players.filter(p => !p.isBot && p.id != null).length : 0; }
   function newOpen() {
-    const room = { key: 'open-' + (++openSeq), mode: 'open', match: null, timer: null, deadline: 0, missed: new Map(), restartTimer: null, restartAt: 0 };
+    const room = { key: 'open-' + (++openSeq), mode: 'open', match: null, timer: null, deadline: 0, missed: new Map(), restartTimer: null, restartAt: 0, slow: new Map(), barred: new Set(), turnAt: 0 };
     rooms.set(room.key, room);
     return room;
   }
@@ -141,7 +162,7 @@ export function createRooms({ send, clock = { now: () => Date.now(), setTimeout,
     const seats = [];
     for (let i = 0; i < OPEN_SEATS; i++) seats.push(humans[i] ? Object.assign({}, user(humans[i]).profile) : { id: null, name: '', isBot: true });
     room.match = createMatch(seats, { loseAt: OPEN_LOSE_AT });
-    room.missed = new Map();
+    room.missed = new Map(); room.slow = new Map(); room.barred = new Set();   // everybody starts clean
     room.match.deal();
     afterMove(room);
   }
@@ -168,7 +189,7 @@ export function createRooms({ send, clock = { now: () => Date.now(), setTimeout,
     // there would only sit out and watch the others finish, so it is never offered.
     let best = null;
     for (const r of rooms.values()) {
-      if (r.mode !== 'open' || !r.match || r.match.m.phase === 'over' || takeoverSeat(r) < 0) continue;
+      if (r.mode !== 'open' || !r.match || r.match.m.phase === 'over' || r.barred.has(id) || takeoverSeat(r) < 0) continue;
       if (!best || humansAt(r) > humansAt(best)) best = r;
     }
     if (!best) { const r = newOpen(); u.roomKey = r.key; startOpen(r, [id]); return r; }
@@ -230,8 +251,9 @@ export function createRooms({ send, clock = { now: () => Date.now(), setTimeout,
     if (seat < 0) return { error: 'not_seated' };
     // A tap built for an older position (the clock already moved for them) is stale.
     if (moveNo != null && Number(moveNo) !== g.m.moveNo) return { error: 'stale' };
+    const late = !!room.slow && !room.paused && g.m.turn === seat && clock.now() - room.turnAt > T.SLOW_MS;
     const r = kind === 'pass' ? g.pass(seat) : kind === 'play' ? g.play(seat, Array.isArray(cards) ? cards.map(Number) : null) : { error: 'bad_kind' };
-    if (r.ok) { room.missed.delete(id); afterMove(room); }
+    if (r.ok) { room.missed.delete(id); if (late) countSlow(room, id); afterMove(room); }
     return r;
   }
 
@@ -309,7 +331,8 @@ export function createRooms({ send, clock = { now: () => Date.now(), setTimeout,
       const people = peopleOf(room).map(u => u.profile);
       if (!people.length) continue;
       rows.push({ _id: room.key, json: JSON.stringify({ v: LIVE_V, people, mode: room.mode, roomId: room.roomId, lobby: room.lobby,
-        ready: room.ready, loseAt: room.loseAt, missed: [...room.missed], match: room.match ? room.match.m : null }) });
+        ready: room.ready, loseAt: room.loseAt, missed: [...room.missed],
+        slow: room.slow && [...room.slow], barred: room.barred && [...room.barred], match: room.match ? room.match.m : null }) });
     }
     rows.push({ _id: 'seq', json: JSON.stringify({ v: LIVE_V, openSeq }) });   // «open-N» keys are never reused
     return rows;
@@ -324,6 +347,7 @@ export function createRooms({ send, clock = { now: () => Date.now(), setTimeout,
         if (row._id === 'seq') { openSeq = Math.max(openSeq, d.openSeq); continue; }
         const room = { key: row._id, mode: d.mode, match: d.match ? createMatch(d.match.players, { state: d.match }) : null, timer: null, deadline: 0,
           missed: new Map(d.missed), restartTimer: null, restartAt: 0, paused: true, wasOver: !!d.match && d.match.phase === 'over' };
+        if (d.mode === 'open') Object.assign(room, { slow: new Map(d.slow), barred: new Set(d.barred), turnAt: 0 });
         if (d.mode === 'invite') Object.assign(room, { roomId: d.roomId, lobby: d.lobby, ready: d.ready, loseAt: d.loseAt });
         rooms.set(room.key, room);
         for (const profile of d.people) {

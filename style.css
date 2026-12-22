@@ -617,6 +617,7 @@ body.has-side-seats .turn-line {
   background: var(--panel-2); border: 1px solid var(--gold-deep);
   border-radius: 14px; padding: 12px 26px;
   font-family: "Noto Serif", serif; font-size: 16px; font-weight: 800; color: var(--gold-hi);
+  width: max-content; max-width: min(88vw, 360px); text-align: center; text-wrap: balance;
   opacity: 0; pointer-events: none;
   transition: opacity .25s, transform .25s; z-index: 60;
 }
@@ -971,6 +972,7 @@ body.spectating .chat-toggle, body.spectating .voice-toggle { display: none !imp
   color: #ffd45e; font-size: 13px; font-weight: 700; line-height: 1.4; text-align: center;
 }
 .tour-notice { margin: 0 0 12px; }
+.menu-kicked { margin: 0 0 12px; }
 .tour-notice[hidden], .menu-notice[hidden] { display: none; }
 /* «Орой бүр»: the standing registration, next to tonight-only */
 .tour-daily {

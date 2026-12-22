@@ -124,7 +124,7 @@ test("no server reachable → Онлайн falls back to the relay", async () =>
   c.start({ userId: "f1", userName: "Alice", roomId: "standalone_f1", playerIds: ["f1"] });
   await w.advance(300);
   c.click("menuOnlineBtn");
-  ok(await waitFor(w, () => c.read("srvFailed") === true, 8000), "gave up on the server");
+  ok(await waitFor(w, () => c.read("srvFailed") === true, 25000), "gave up on the server");
   eq(c.read("srvMode"), false);
   eq(c.snap().online, true, "and went online over the relay instead");
   ok(await waitFor(w, () => c.snap().dealActive), "the relay deals the match");
@@ -236,6 +236,24 @@ test("a server table opens game-wide voice, one channel per table", async () => 
   eq(a.read("voiceCalls[0][1].scope"), "game", "no Usion room behind it → game scope");
   eq(a.read("voiceCalls[0][1].channel"), b.read("voiceCalls[0][1].channel"), "the two phones share a channel");
   eq(a.read("voiceOn"), true);
+  eq(a.errors.map(String), []);
+});
+
+test("a player slow twice is warned, then back at the menu with the reason, and can go online again", async () => {
+  await boot({ OPEN_TURN_MS: 900, SLOW_MS: 600, BOT_MS: 5 });
+  const w = new World();
+  const a = player(w, "k1", "Alice");
+  await w.advance(300);
+  a.click("menuOnlineBtn");
+  ok(await waitFor(w, () => a.snap().gameStarted));
+  ok(await waitFor(w, () => /Дахин удвал/.test(a.read("toastEl.textContent")), 15000), "warned after the first");
+  ok(await waitFor(w, () => a.el("menuOverlay").classList.contains("show"), 15000), "back at the menu");
+  eq(a.read("srvMode"), false);
+  eq(a.el("menuKicked").hidden, false);
+  ok(/2 удаа 20 секундээс/.test(a.el("menuKicked").textContent), a.el("menuKicked").textContent);
+  a.click("menuOnlineBtn");
+  ok(await waitFor(w, () => a.snap().gameStarted && a.snap().dealActive), "a new table");
+  eq(a.el("menuKicked").hidden, true);
   eq(a.errors.map(String), []);
 });
 

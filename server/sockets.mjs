@@ -9,7 +9,7 @@
 // client → server                         server → client
 //   open:join                               state   { room, game }  (per player)
 //   invite:join  { roomId }                 react   { from, kind, value }
-//   ready        { ready }
+//   ready        { ready }                kicked  { reason: 'slow' }  (off an open table)
 //   start        { loseAt }     (host)
 //   move         { kind, cards, moveNo }
 //   leave

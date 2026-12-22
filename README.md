@@ -376,6 +376,12 @@ can never hang.
   20 s after the draw, unfinished stages, and the live scores of the stage in
   play. At a table it polls every 30 s, only to re-file a lost result. Tests hold
   both cases to ≤ 30 ops a minute.
+- **Slow players («Онлайн» tables).** A move over 20 s is a slow one; after the first
+  the player is warned and gets 20 s, the second in a match takes them off the table
+  at the 20 s mark: a bot has the seat, the phone goes to the menu and says why, and
+  that table stays closed to them until its next match (`SLOW_MS`, `SLOW_MAX` in
+  `server/rooms.mjs`). Not in invite rooms or the tournament; time spent
+  disconnected does not count.
 - **Releases.** On SIGTERM the server parks the open tables and invite rooms in
   `t13_live_tables` (`saveOnStop()`); the next container takes them before it
   listens and each table waits up to 12 s for its people to reconnect. Bump

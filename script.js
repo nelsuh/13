@@ -365,6 +365,8 @@ const STR = {
     tourChampionMsg: "Та тэмцээнд түрүүллээ! 🏆",
     tourEliminatedMsg: "Та тэмцээнээс хасагдлаа.",
     tourBotWonMsg: "Ширээг бот хожсон тул хэн ч дараагийн шатанд гарсангүй.",
+    slowWarn: "20 секундээс удлаа. Дахин удвал ширээнээс гарна.",
+    slowKicked: "Та 2 удаа 20 секундээс удсан тул ширээнээс гарлаа.",
     netWeak: "Холболт тасарсан",
     awayBot: "Бот тоглож байна",
     tourRegFail: "Бүртгэж чадсангүй. Дахин оролдоно уу.",
@@ -682,6 +684,8 @@ const STR = {
     tourChampionMsg: "You won the tournament! 🏆",
     tourEliminatedMsg: "You're out of the tournament.",
     tourBotWonMsg: "The bot won this table, so nobody goes through.",
+    slowWarn: "That took over 20 seconds. Once more and you leave the table.",
+    slowKicked: "You took over 20 seconds twice, so you were taken off the table.",
     netWeak: "Disconnected",
     awayBot: "Bot playing",
     tourRegFail: "Couldn't register. Please try again.",
@@ -841,11 +845,11 @@ const toastEl = document.getElementById("toast");
 
 let selected = new Set();
 let toastTimer = null;
-function toast(msg) {
+function toast(msg, ms) {
   toastEl.textContent = msg;
   toastEl.classList.add("show");
   if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.remove("show"), 1300);
+  toastTimer = setTimeout(() => toastEl.classList.remove("show"), ms || 1300);
 }
 function escapeHtml(s) {
   return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -2940,6 +2944,7 @@ function srvConnect() {
     transports: ["websocket", "polling"],
   });
   srv.on("state", srvApply);
+  srv.on("kicked", srvKicked);
   srv.on("react", function (d) {
     if (!srvMode || !srvView || !srvView.game || !d) return;
     const seat = srvView.game.players.findIndex(p => p.id === d.from);
@@ -2961,6 +2966,20 @@ function srvConnect() {
   }
   srv.on("connect_error", function () { if (srvMode && !srvView) srvArmFallback(4000); });
   return srv;
+}
+// Two moves over 20 s at an open table: the server gave our seat to a bot. Back to
+// the menu, where the reason stays up for when they look at the phone again.
+function srvKicked() {
+  if (!srvMode || tourCtx) return;
+  if (srvOverTimer) { clearTimeout(srvOverTimer); srvOverTimer = null; }
+  if (srvFallbackTimer) { clearTimeout(srvFallbackTimer); srvFallbackTimer = null; }
+  srvMode = false; srvView = null; srvWant = null; srvHandNo = -1; srvShown = "";
+  resetRoomState();
+  handOverlay.classList.remove("show");
+  document.getElementById("winnerOverlay").classList.remove("show");
+  showMenu();
+  const n = document.getElementById("menuKicked");
+  if (n) { n.textContent = t("slowKicked"); n.hidden = false; }
 }
 function srvLeaveOnExit(e) {
   if (e && e.persisted) return;                        // bfcache: the page may come back
@@ -2985,6 +3004,8 @@ function srvGiveUp() {
   menuPlayOnline();
 }
 function srvStartOpen() {
+  const kicked = document.getElementById("menuKicked");
+  if (kicked) kicked.hidden = true;
   hideMenu();
   stopLocalRound();
   setupOverlay.classList.remove("show");
@@ -3025,6 +3046,8 @@ function srvApply(st) {
   if (!srvMode || !st) return;
   const g = st.game;
   if (!g) return;                      // between tables; the connect handler asks again
+  const slowIn = v => !!(v && v.room && v.room.slow && v.room.slow.indexOf(myId) >= 0);
+  if (slowIn(st) && !slowIn(srvView)) toast(t("slowWarn"), 4500);
   srvView = st;
   srvVoiceRoom(st);
   if (srvFallbackTimer) { clearTimeout(srvFallbackTimer); srvFallbackTimer = null; }

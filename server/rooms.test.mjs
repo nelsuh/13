@@ -22,12 +22,13 @@ function fakeClock() {
   };
 }
 
-function world() {
+// Slow players stay seated unless a test is about them.
+function world(timing) {
   const clock = fakeClock();
   const inbox = new Map();
   const over = [];
   const send = (id, ev, data) => { if (!inbox.has(id)) inbox.set(id, []); inbox.get(id).push({ ev, data }); };
-  const rooms = createRooms({ send, clock, log: { error() {} }, onMatchOver: (room, g) => over.push({ key: room.key, winner: g.m.winner }) });
+  const rooms = createRooms({ send, clock, log: { error() {} }, timing: Object.assign({ SLOW_MAX: Infinity }, timing), onMatchOver: (room, g) => over.push({ key: room.key, winner: g.m.winner }) });
   const last = (id) => { const l = (inbox.get(id) || []).filter(x => x.ev === 'state'); return l.length ? l[l.length - 1].data : null; };
   const join = (id, name) => rooms.connect(id, { name: name || id });
   return { clock, rooms, inbox, last, join, over };
@@ -349,4 +350,60 @@ test('a release: nobody comes back, the table goes', () => {
   b.rooms.restore(a.rooms.dump());
   b.clock.advance(120000);
   assert.equal(b.rooms.rooms.size, 0);
+});
+
+// Advance until it is `id`'s turn; u-players named in `fast` answer at once.
+function untilTurn(w, id, fast = []) {
+  for (let i = 0; i < 20000; i++) {
+    const m = w.rooms.roomOf(id).match.m, on = m.phase === 'playing' && m.players[m.turn].id;
+    if (on === id) return true;
+    if (!fast.includes(on) || !playFor(w, on)) w.clock.advance(100);
+  }
+  return false;
+}
+const kicked = (w, id) => (w.inbox.get(id) || []).some(x => x.ev === 'kicked');
+
+test('open: two moves over 20 s — told after the first, off the table at 20 s of the second', () => {
+  const w = world({ SLOW_MAX: 2 });
+  w.join('a'); w.rooms.joinOpen('a'); w.join('b'); w.rooms.joinOpen('b');
+  const key = w.rooms.roomOf('b').key;
+  assert.ok(untilTurn(w, 'b', ['a'])); w.clock.advance(10000); playFor(w, 'b');
+  assert.deepEqual(w.last('b').room.slow, []);
+  assert.ok(untilTurn(w, 'b', ['a'])); w.clock.advance(20500); playFor(w, 'b');
+  assert.deepEqual(w.last('b').room.slow, ['b']);
+  assert.equal(kicked(w, 'b'), false);
+  assert.ok(untilTurn(w, 'b', ['a']));
+  assert.ok(w.rooms.roomOf('b').deadline - w.clock.now() <= 20000, 'their clock shows 20 s');
+  w.clock.advance(19000); assert.equal(kicked(w, 'b'), false);
+  w.clock.advance(1100); assert.equal(kicked(w, 'b'), true);
+  assert.equal(w.last('a').game.players.some(p => p.id === 'b'), false, 'a bot has the seat');
+  const moveNo = w.last('a').game.moveNo;
+  w.clock.advance(1500);
+  assert.notEqual(w.last('a').game.moveNo, moveNo, 'and plays on');
+  assert.notEqual(w.rooms.joinOpen('b').key, key, 'not back to that table this match');
+});
+
+test('open: a clock run out is slow; an invite room never puts anybody off', () => {
+  const w = world({ SLOW_MAX: 2 });
+  w.join('a'); w.rooms.joinOpen('a');
+  untilTurn(w, 'a'); w.clock.advance(OPEN_TURN_MS + 10);
+  assert.deepEqual(w.last('a').room.slow, ['a']);
+  ['p', 'q'].forEach(id => { w.join(id); w.rooms.joinInvite(id, 'r'); w.rooms.setReady(id, true); });
+  w.rooms.startInvite('p', { loseAt: 50 });
+  w.clock.advance(6 * TURN_MS);
+  assert.ok(!kicked(w, 'p') && !kicked(w, 'q'));
+  assert.equal(w.rooms.roomOf('p').key, 'invite:r');
+});
+
+test('open: time spent disconnected is not slow, and a release keeps the count', () => {
+  const w = world({ SLOW_MAX: 2, GONE_MS: 1e6 });
+  w.join('a'); w.rooms.joinOpen('a'); w.join('b'); w.rooms.joinOpen('b');
+  w.rooms.disconnect('b');
+  for (let i = 0; i < 1200; i++) if (!playFor(w, 'a')) w.clock.advance(100);
+  assert.deepEqual(w.last('a').room.slow, []);
+  untilTurn(w, 'a'); w.clock.advance(OPEN_TURN_MS + 10);
+  const v = world({ SLOW_MAX: 2 });
+  v.rooms.restore(w.rooms.dump());
+  v.join('a');
+  assert.deepEqual(v.last('a').room.slow, ['a']);
 });
